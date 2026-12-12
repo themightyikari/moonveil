@@ -15,6 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCmd {
+    OpenControls,
     Reef,
     Glow,
     Garden,
@@ -56,6 +57,17 @@ const SCREEN_ID: u32 = 100;
 const LANG_ID: u32 = 200;
 
 const WM_TRAY: u32 = WM_APP + 1;
+const WM_CONTROLS: u32 = WM_APP + 2;
+const TRAY_CLASS: &str = "MoonveilStudioTray";
+
+/// The desktop shortcut should open the existing aquarium instead of starting a second GPU session.
+pub fn open_existing_controls() -> bool {
+    unsafe {
+        let hwnd = FindWindowW(wide(TRAY_CLASS).as_ptr(), wide("PC Aquarium Studio").as_ptr());
+        if hwnd.is_null() {return false;}
+        PostMessageW(hwnd, WM_CONTROLS, 0, 0) != 0
+    }
+}
 
 struct State {
     send: Box<dyn Fn(TrayCmd) + Send>,
@@ -166,6 +178,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     let st = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const State;
     if !st.is_null() {
         let st = &*st;
+        if msg == WM_CONTROLS {
+            (st.send)(TrayCmd::OpenControls);
+            return 0;
+        }
         if msg == WM_TRAY {
             match lparam as u32 {
                 WM_RBUTTONUP | WM_CONTEXTMENU | WM_LBUTTONUP => show_menu(hwnd, st),
@@ -209,7 +225,7 @@ impl Tray {
             .name("tray".into())
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(null());
-                let class = wide("PcAquariumTray");
+                let class = wide(TRAY_CLASS);
                 let wc = WNDCLASSW {
                     style: 0,
                     lpfnWndProc: Some(wndproc),

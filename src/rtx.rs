@@ -281,7 +281,7 @@ impl Present {
                 frame: 0,
                 fg: 0,
                 attempts: 0,
-                requested: *START.get().unwrap(),
+                requested: [u32::MAX;7],
                 heartbeat: 0,
                 stalled: 0,
                 tries: 0,

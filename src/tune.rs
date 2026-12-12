@@ -738,7 +738,13 @@ impl Dock {
                 } else if self.rtx && self.small && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) {
                     "FG needs at least 540 px per side.".into()
                 } else if self.rtx && !self.focused && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) && self.actual < 2 {
-                    "Focus the window to resume FG.".into()
+                    if self.wallpaper_rtx && self.page == 1 && self.nr_active {
+                        format!("Wallpaper  ·  {:.1} ms neural", self.neural_ms.max(0.))
+                    } else if self.wallpaper_rtx {
+                        "Open a window for focused FG.".into()
+                    } else {
+                        "Focus the window to resume FG.".into()
+                    }
                 } else if self.nr_active && self.neural_ms > 0. {
                     format!("Neural pass  ·  {:.1} ms", self.neural_ms)
                 } else if self.rtx {

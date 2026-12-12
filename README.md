@@ -8,7 +8,7 @@ Open **Moonveil tuning guide.html** one folder up to compare the presets. **Moon
 
 ## Using the dock
 
-Click **Moonveil · Controls** at the top right when the dock is collapsed. In Tank, **Controls** opens Fish and the reef name opens GPU. The key rows are clickable too. Click the reef name with the minus sign to collapse the dock. On the desktop, tap a slider to set it or choose **Open RTX window** under GPU for the full renderer.
+Click **Moonveil · Controls** at the top right when the dock is collapsed. In Tank, **Controls** opens Fish and the reef name opens GPU. The key rows are clickable too. Click the reef name with the minus sign to collapse the dock. On the desktop, tap a slider to set it. Choose **Open aquarium window** in Tank to switch to a focused window.
 
 Drag a slider and release to save. Hover over a slider for a hint. **Reset** applies to the whole selected tab, including all three GPU pages when GPU is open.
 
@@ -33,7 +33,7 @@ Use the checkbox for an on/off comparison. It retains the pass count, strength, 
 
 The two low readings measure real base frames, including time spent on live setting changes. They use the slowest 1% and 0.1% of up to 1,800 recent frame intervals after 60 warmup frames. The readings appear after 100 and 1,000 samples respectively. Minimized or covered time is excluded.
 
-Wallpaper and screen saver modes use native graphics. Fully covering the aquarium window, minimizing it, or covering every wallpaper display stops the render loop, simulation and ongoing process sampling. Lightweight visibility checks continue about every 300 ms. A visible display keeps a spanning aquarium running. Use the tray menu or the Tank button to return to the RTX window.
+Wallpaper mode in the RTX edition uses the same DLSS 5 and upscaling path. Desktop windows do not normally have focus, so frame generation may stay idle while the neural pass runs. The screen saver uses native graphics. Fully covering the aquarium window, minimizing it, or covering every wallpaper display stops the render loop, simulation and ongoing process sampling. Lightweight visibility checks continue about every 300 ms. A visible display keeps a spanning aquarium running. Use the tray menu or the Tank button to return to the RTX window.
 
 This RTX 3080 setup uses a third-party compatibility plugin. It is experimental and depends on local GPU runtime versions. Launch with `--native` to bypass the plugin, or run the new **Moonveil Native.exe** from the Studio folder. A build without the local runtime also starts in native mode. The earlier Studio executable shares the settings file and may discard new preferences if it saves changes.
 
@@ -54,7 +54,7 @@ The translucent moon jellies and luminous lanternfish are decorative. They do no
 | D | Switch between demo fish and live programs |
 | W | Switch to wallpaper mode. Use the Tank button or the Studio tray icon to return to the window. |
 
-Use the tray menu for the same reef controls in wallpaper mode. Studio keeps its own preferences in `%APPDATA%\PC Aquarium Studio\settings.txt` and uses its own startup entry if enabled. The new tray items and status messages are in English.
+The **Moonveil Aquarium** desktop shortcut uses `--controls`. It opens the existing aquarium in a window when it is already running, or starts one when closed. The Windows startup entry uses `--wallpaper`. The tray menu can toggle startup and change reef controls in wallpaper mode. Studio keeps its own preferences in `%APPDATA%\PC Aquarium Studio\settings.txt` and uses its own startup entry if enabled. The new tray items and status messages are in English.
 
 To reproduce the build with Rust MSVC, run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Place it in the prepared Moonveil RTX folder as `Moonveil.exe` after closing that instance. Keep the native build outside the runtime folder. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
 

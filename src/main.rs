@@ -76,6 +76,7 @@ Kullanım: pc-aquarium [seçenekler]
   --demo             Gerçek programlar yerine örnek veriyle çalış
   --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
   --tab 0..3         Panel sekmesi (tank, balık, ışık, GPU)
+  --controls         Çalışan akvaryumun denetimlerini aç
   --dynamic-fg       Dinamik kare üretimini 60 FPS hedefine ayarla
   --native           RTX eklentisi olmadan başlat
   --life             Denizanası ve fener balığı (J, kapatmak için --no-life)
@@ -105,6 +106,7 @@ Usage: pc-aquarium [options]
   --demo             Use sample data instead of your real programs
   --reef NAME        Lagoon / Ember / Moonveil (R cycles)
   --tab 0..3         Open Tank, Fish, Light or GPU
+  --controls         Open the controls in the running aquarium or start a window
   --dynamic-fg       Enable the plugin's 60 FPS target
   --native           Skip the local RTX runtime
   --life             Jellies and lanternfish (J, disable with --no-life)
@@ -247,6 +249,11 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--tune" => cli.opts.tune=tune::Tune::parse(&value("--tune")?),
             "--tab" => cli.opts.tab=(number(value("--tab")?,"--tab")? as usize).min(3),
             "--window" => cli.mode = Mode::Window,
+            "--controls" => {
+                cli.mode=Mode::Window;
+                cli.opts.tab=3;
+                cli.opts.panel=true;
+            }
             "--reef" => {
                 cli.opts.studio.reef = scene::Reef::parse(&value("--reef")?)
                     .ok_or_else(|| "Choose --reef lagoon, ember or moonveil".to_string())?;
@@ -1004,10 +1011,10 @@ impl App {
             view_formats: if format == view_format { vec![] } else { vec![view_format] },
             desired_maximum_frame_latency: 2,
         };
-        let rt=if mode==Mode::Wallpaper||mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
+        let rt=if mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
         core.hud.dock.rtx=rt.is_some();
         core.hud.dock.launcher=mode!=Mode::Saver;
-        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){core.hud.dock.page=2;}
+        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){core.hud.dock.page=if mode==Mode::Wallpaper{1}else{2};}
         core.hud.dock.wallpaper_rtx=mode==Mode::Wallpaper && rtx::ready();
         core.hud.dock.drag=None;
         core.hud.dock.nr_active=false;
@@ -1173,6 +1180,20 @@ impl App {
 
     fn command(&mut self, el: &ActiveEventLoop, cmd: TrayCmd) {
         match cmd {
+            TrayCmd::OpenControls => {
+                if self.mode==Mode::Wallpaper {self.switch(el,Mode::Window);}
+                if let Some(core)=&mut self.core{
+                    core.hud.panel=true;
+                    core.hud.dock.tab=3;
+                    core.hud.dock.drag=None;
+                    core.hud.dock.clear();
+                }
+                if let Some(win)=&self.win {
+                    win.window.set_minimized(false);
+                    win.window.focus_window();
+                }
+                self.check_t=Instant::now()-Duration::from_secs(1);
+            }
             TrayCmd::ToggleWallpaper => self.want = Some(if self.mode == Mode::Wallpaper { Mode::Window } else { Mode::Wallpaper }),
             TrayCmd::Fullscreen => self.want = Some(if self.mode == Mode::Fullscreen { Mode::Window } else { Mode::Fullscreen }),
             TrayCmd::Quit => el.exit(),
@@ -2019,6 +2040,9 @@ fn main() {
         return;
     }
 
+    if std::env::args().any(|s|s=="--controls") && cli.exit_after.is_none() && sys::tray::open_existing_controls() {
+        return;
+    }
     rtx::prepare(cli.opts.tune);
     let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(l) => l,
