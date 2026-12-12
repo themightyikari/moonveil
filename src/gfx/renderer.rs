@@ -44,6 +44,7 @@ struct Targets {
 
 pub struct Renderer {
     pub out_format: wgpu::TextureFormat,
+    pub ray_mesh:Option<crate::rtx::dxr::Geometry>,
     /// Çıktının (pencerenin) piksel boyutu; iç çizim boyutu bundan küçük olabilir.
     out: (u32, u32),
     globals_buf: wgpu::Buffer,
@@ -402,6 +403,7 @@ impl Renderer {
         crate::sys::memory_mark("  çizici: çizim hedefleri", "  renderer: render targets");
 
         Renderer {
+            ray_mesh:crate::rtx::ready().then(||crate::rtx::dxr::Geometry::new(scenery,assets)),
             out_format,
             out: (w.max(8), h.max(8)),
             globals_buf,
@@ -630,6 +632,9 @@ impl Renderer {
                 pass.set_pipeline(&self.inputs);
                 pass.set_bind_group(0,&self.scene_bg,&[]);pass.set_bind_group(1,&self.targets.post_bg,&[]);
                 pass.draw(0..3,0..1);drop(pass);
+                if rt.trace_enabled {
+                    drop(fullscreen_pass(&mut enc,"Prepare DXR output",&view(&rt.lit),true));
+                }
                 // Leave the DLSS destination in a known state, including on its first use.
                 drop(fullscreen_pass(&mut enc,"Clear SR output",&view(&rt.output),true));
                 return enc;

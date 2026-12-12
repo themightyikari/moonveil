@@ -1,5 +1,6 @@
 //! Windows-only Streamline presentation path. One native direct queue shared with wgpu.
 //! Each external use restores the state left by wgpu before returning control.
+pub mod dxr;
 use crate::{
     app::Core,
     gfx::{self, renderer::Frame, Gpu},
@@ -72,6 +73,9 @@ pub struct Images {
     sr_bg: wgpu::BindGroup,
     fallback_bg: wgpu::BindGroup,
     pub color: Texture,
+    pub lit: Texture,
+    pub trace_enabled: bool,
+    lit_bg: wgpu::BindGroup,
     pub depth: Texture,
     pub motion: Texture,
     pub motion_ms: Texture,
@@ -84,8 +88,12 @@ impl Images {
         let make =
             |name, w, h, fmt, samples, extra| gfx::target_texture(&gpu.device, name, w, h, fmt, samples, U::RENDER_ATTACHMENT | extra);
         let color = make("Input", w, h, F::Rgba8Unorm, 1, U::TEXTURE_BINDING);
+        let lit = make("DXR lighting", w, h, F::Rgba8Unorm, 1, U::TEXTURE_BINDING | U::STORAGE_BINDING);
         let output = make("SR", tw, th, F::Rgba8Unorm, 1, U::TEXTURE_BINDING | U::STORAGE_BINDING);
         Self {
+            lit_bg: renderer.composite_input(gpu, &lit),
+            lit,
+            trace_enabled: false,
             sr_bg: renderer.composite_input(gpu, &output),
             fallback_bg: renderer.composite_input(gpu, &color),
             color,
@@ -197,6 +205,9 @@ impl Telemetry {
     }
 }
 pub struct Present {
+    device: ID3D12Device,
+    dxr: Option<dxr::Trace>,
+    dxr_failed: bool,
     telemetry: Telemetry,
     swap: IDXGISwapChain3,
     commands: Commands,
@@ -272,6 +283,9 @@ impl Present {
             sl::reflex_mode(1);
             eprintln!("Studio DX12 Streamline ready");
             Some(Self {
+                device,
+                dxr: None,
+                dxr_failed: false,
                 telemetry: Telemetry::new(),
                 swap,
                 commands,
@@ -281,7 +295,7 @@ impl Present {
                 frame: 0,
                 fg: 0,
                 attempts: 0,
-                requested: [u32::MAX;7],
+                requested: [u32::MAX; 7],
                 heartbeat: 0,
                 stalled: 0,
                 tries: 0,
@@ -329,6 +343,22 @@ impl Present {
         let (ow, oh) = c.out_size();
         let t = c.hud.dock.tune;
         let (tw, th) = t.target((ow, oh), true);
+        if t.0[RT_ON] != 0 && !self.dxr_failed && self.dxr.is_none() {
+            let init = c
+                .renderer
+                .ray_mesh
+                .as_ref()
+                .map(|mesh| unsafe { dxr::Trace::new(&self.device, &mut self.commands, mesh) });
+            match init {
+                Some(Ok(trace)) => self.dxr = Some(trace),
+                other => {
+                    self.dxr_failed = true;
+                    if let Some(Err(e)) = other {
+                        eprintln!("DXR unavailable: {e}");
+                    }
+                }
+            }
+        }
         if self
             .images
             .as_ref()
@@ -336,9 +366,20 @@ impl Present {
         {
             unsafe { self.commands.flush()? };
             self.last = None;
+            if let Some(trace) = &mut self.dxr {
+                trace.invalidate();
+            }
             self.images = Some(Images::new(&c.gpu, &c.renderer, (w, h), (ow, oh), (tw, th)));
         }
-        let im = self.images.as_ref().unwrap();
+        let im = self.images.as_mut().unwrap();
+        let trace_enabled = t.0[RT_ON] != 0 && self.dxr.is_some() && !self.dxr_failed;
+        if im.trace_enabled != trace_enabled {
+            self.last = None;
+        }
+        im.trace_enabled = trace_enabled;
+        c.hud.dock.dxr_failed = self.dxr_failed;
+        c.hud.dock.tracing = trace_enabled;
+        c.hud.dock.ray_ms = self.dxr.as_ref().map_or(0., |v| v.time_ms());
         if self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
             match configure(t) {
                 Ok(()) => {
@@ -410,7 +451,16 @@ impl Present {
             .renderer
             .encode(&c.gpu, &frame, Some(&mut c.painter), &gfx::view(&im.color), Some(im));
         c.gpu.queue.submit(Some(enc.finish()));
-        let a = resource(&im.color);
+        if im.trace_enabled {
+            if let Some(trace) = &mut self.dxr {
+                if let Err(e) = unsafe { trace.draw(&self.device, &mut self.commands, im, &frame, t) } {
+                    eprintln!("DXR dispatch failed: {e}");
+                    self.dxr_failed = true;
+                    im.trace_enabled = false;
+                }
+            }
+        }
+        let a = resource(if im.trace_enabled { &im.lit } else { &im.color });
         let d = resource(&im.depth);
         let m = resource(&im.motion);
         let b = resource(&im.output);
@@ -480,8 +530,18 @@ impl Present {
         };
         self.last = ok.then_some(cam.view_proj);
         c.hud.dock.sr = ok;
-        c.renderer
-            .composite(&c.gpu, if ok { &im.sr_bg } else { &im.fallback_bg }, &im.screen, &im.clean);
+        c.renderer.composite(
+            &c.gpu,
+            if ok {
+                &im.sr_bg
+            } else if im.trace_enabled {
+                &im.lit_bg
+            } else {
+                &im.fallback_bg
+            },
+            &im.screen,
+            &im.clean,
+        );
         let screen = resource(&im.screen);
         let clean = resource(&im.clean);
         unsafe {

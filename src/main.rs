@@ -1013,6 +1013,9 @@ impl App {
         };
         let rt=if mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
         core.hud.dock.rtx=rt.is_some();
+        core.hud.dock.dxr_failed=false;
+        core.hud.dock.tracing=false;
+        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_RAYS").is_some(){core.hud.dock.page=3;}
         core.hud.dock.launcher=mode!=Mode::Saver;
         if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){core.hud.dock.page=if mode==Mode::Wallpaper{1}else{2};}
         core.hud.dock.wallpaper_rtx=mode==Mode::Wallpaper && rtx::ready();
@@ -1413,6 +1416,24 @@ impl App {
         if let Some(rt)=&mut win.rt {
             if let Err(e)=rt.draw(core){eprintln!("Studio DX12 presentation failed: {e}");el.exit();return}
             self.frames+=1;self.fps_n+=1;
+            if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_RAYS").is_some(){
+                let n=self.frames;
+                if n==40 {core.frozen=true;}
+                if n==260 {core.frozen=false;}
+                if [75,165,255,345,435].contains(&n) {
+                    if let Some((w,h,img))=rt.shot(core){
+                       let _=gfx::renderer::save_png(std::path::Path::new(&format!("ray-{n}.png")),w,h,&img);
+                    }
+                    eprintln!("DXR test {n}: active={} samples={} fps={:.1} gpu={:.2}ms",core.hud.dock.tracing,core.hud.dock.tune.0[tune::RT_SAMPLES],core.hud.dock.fps,core.hud.dock.ray_ms);
+                }
+                match n{
+                    80=>core.hud.dock.tune.0[tune::RT_ON]=0,
+                    170=>core.hud.dock.tune.preset(4,2),
+                    260=>{core.hud.dock.tune.preset(4,0);core.hud.dock.tune.0[tune::RENDER]=0;core.hud.dock.tune.0[tune::SCALE]=65;let(w,h)=core.out_size();core.resize(w,h);}
+                    350=>core.hud.dock.tune.preset(4,1),
+                    _=>{}
+                }
+            }
             if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_CHECK").is_some(){
                 let n=self.frames;
                 if [60,140,220,300,380,460,540,620,700,780,860].contains(&n){

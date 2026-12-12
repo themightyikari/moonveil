@@ -2,7 +2,7 @@
 use crate::gfx::ui::{rgba, Painter};
 use crate::sys::tray::TrayCmd;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Tune(pub [u32; 24]);
+pub struct Tune(pub [u32; 30]);
 pub const FISH: usize = 0;
 pub const DENSITY: usize = 1;
 pub const SPEED: usize = 2;
@@ -28,7 +28,13 @@ pub const OUTPUT: usize = 21;
 pub const RENDER: usize = 22;
 pub const DYNAMIC: usize = 23;
 const HEIGHTS: [u32; 9] = [0, 360, 480, 540, 720, 900, 1080, 1440, 2160];
-pub const FIELDS: [(&str, u32, u32, u32); 24] = [
+pub const RT_ON: usize = 24;
+pub const RT_SHADOW: usize = 25;
+pub const RT_AO: usize = 26;
+pub const RT_REFLECT: usize = 27;
+pub const RT_ROUGH: usize = 28;
+pub const RT_SAMPLES: usize = 29;
+pub const FIELDS: [(&str, u32, u32, u32); 30] = [
     ("Fish scale", 20, 125, 1),
     ("Visible fish", 10, 100, 5),
     ("Swim speed", 30, 140, 5),
@@ -53,17 +59,24 @@ pub const FIELDS: [(&str, u32, u32, u32); 24] = [
     ("Upscale to", 0, 8, 1),
     ("Render at", 0, 8, 1),
     ("Dynamic FG", 0, 1, 1),
+    ("Ray tracing", 0, 1, 1),
+    ("Soft shadows", 0, 100, 5),
+    ("Ambient occlusion", 0, 100, 5),
+    ("Reflections", 0, 100, 5),
+    ("Surface roughness", 0, 100, 5),
+    ("Samples per effect", 1, 4, 1),
 ];
 impl Default for Tune {
     fn default() -> Self {
         Self([
-            54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0, 1, 1, 1, 0, 0, 0,
+            54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0, 1, 1, 1, 0, 0, 0, 1, 45, 45, 60, 35, 2,
         ])
     }
 }
 impl Tune {
     pub fn indices(tab: usize) -> &'static [usize] {
         match tab {
+            4 => &[RT_ON, RT_SHADOW, RT_AO, RT_REFLECT, RT_ROUGH, RT_SAMPLES],
             1 => &[FISH, DENSITY, SPEED, JELLY, FLAGS, ALERTS],
             2 => &[LIGHT, BLOOM, RAYS, SHARP, HAZE, GLOW],
             _ => &[SCALE, CAP, FG, NR, STRUCTURE, TONE, PASSES, ENABLE, STAGE, OUTPUT, RENDER, DYNAMIC],
@@ -76,6 +89,8 @@ impl Tune {
             (1, 2) => &[70, 100, 95, 95, 80, 3],
             (2, 0) => &[96, 65, 70, 18, 65, 70],
             (2, 2) => &[112, 155, 165, 30, 135, 130],
+            (4, 0) => &[1, 35, 25, 35, 50, 1],
+            (4, 2) => &[1, 75, 70, 90, 20, 4],
             (3, 0) => &[70, 25, 1, 35, 60, 35, 1, 0],
             (3, 2) => &[100, 60, 3, 50, 75, 40],
             _ => &[],
@@ -220,6 +235,9 @@ pub struct Dock {
     pub nr_active: bool,
     pub sr: bool,
     pub rtx: bool,
+    pub tracing: bool,
+    pub ray_ms: f32,
+    pub dxr_failed: bool,
     pub neural_ms: f32,
     pub pending: bool,
     pub dirty: bool,
@@ -231,6 +249,13 @@ fn inside(r: [f32; 4], (x, y): (f32, f32)) -> bool {
     x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]
 }
 impl Dock {
+    fn preset_tab(&self) -> usize {
+        if self.tab == 3 && self.page == 3 {
+            4
+        } else {
+            self.tab
+        }
+    }
     pub fn clear(&mut self) {
         self.hits.clear()
     }
@@ -242,12 +267,16 @@ impl Dock {
                     self.clear()
                 }
                 30..=32 => {
-                    self.tune.preset(self.tab, id - 30);
+                    self.tune.preset(self.preset_tab(), id - 30);
                     self.dirty = true;
                 }
-                40..=42 => {
-                    self.page = id - 40;
+                40..=42 | 54 => {
+                    self.page = if id == 54 { 3 } else { id - 40 };
                     self.clear();
+                }
+                55 => {
+                    self.tune.0[RT_ON] ^= 1;
+                    self.dirty = true;
                 }
                 43 => {
                     self.tune.0[ENABLE] ^= 1;
@@ -310,7 +339,7 @@ impl Dock {
                         ][id - 60],
                     )
                 }
-                0..=18 => {
+                0..=18 | RT_SHADOW..=RT_SAMPLES => {
                     self.drag = Some(id);
                     self.slide(at.0)
                 }
@@ -450,19 +479,35 @@ impl Dock {
         let mut ids = Tune::indices(self.tab);
         let mut gap = 40.;
         if self.tab == 3 {
-            let bw = (width - 8. * s) / 3.;
-            for (j, name) in ["Display", "DLSS 5", "Pacing"].iter().enumerate() {
+            let bw = (width - 12. * s) / 4.;
+            for (j, name) in ["Display", "DLSS 5", "Pacing", "Rays"].iter().enumerate() {
                 self.button(
                     p,
                     [l + (bw + 4. * s) * j as f32, y + 71. * s, bw, 25. * s],
                     s,
                     name,
-                    40 + j,
+                    if j == 3 { 54 } else { 40 + j },
                     self.page == j,
                     mouse,
                 );
             }
             cy = y + 105. * s;
+            if self.page == 3 && (!self.rtx || self.dxr_failed) {
+                p.text(l, cy + 20. * s, 13. * s, true, white, "Ray tracing unavailable");
+                p.text(
+                    l,
+                    cy + 47. * s,
+                    12. * s,
+                    false,
+                    dim,
+                    if self.rtx {
+                        "DXR 1.1 could not start."
+                    } else {
+                        "Use the Moonveil RTX edition."
+                    },
+                );
+                return;
+            }
             if !self.rtx && self.page == 1 {
                 p.text(
                     l,
@@ -485,6 +530,20 @@ impl Dock {
                 return;
             }
             match self.page {
+                3 => {
+                    self.toggle(
+                        p,
+                        [l, cy, width, 26. * s],
+                        s,
+                        "Ray tracing  ·  DXR",
+                        55,
+                        self.tune.0[RT_ON] != 0,
+                        mouse,
+                    );
+                    cy += 33. * s;
+                    gap = 34.;
+                    ids = &Tune::indices(4)[1..];
+                }
                 1 => {
                     self.toggle(p, [l, cy, width, 26. * s], s, "DLSS 5", 43, self.tune.0[ENABLE] == 1, mouse);
                     let bw = (width - 6. * s) / 2.;
@@ -607,7 +666,7 @@ impl Dock {
             let disabled = (FG..=TONE).contains(&i) && !self.rtx;
             let text = if disabled {
                 "Unavailable".into()
-            } else if i == ALERTS || i == PASSES {
+            } else if i == ALERTS || i == PASSES || i == RT_SAMPLES {
                 if val == 0 {
                     "Off".into()
                 } else {
@@ -630,7 +689,15 @@ impl Dock {
             let hit = [l - 7. * s, cy - 2. * s, width + 14. * s, (gap - 3.) * s];
             let hover = mouse.is_some_and(|at| inside(hit, at));
             if hot || hover {
-                hint = Some(
+                hint = Some(if i >= RT_SHADOW {
+                    [
+                        "Trace light past fish and reef edges.",
+                        "Darken crevices and points of contact.",
+                        "Reflect the reef and fish in the water.",
+                        "Scatter reflected rays more widely.",
+                        "More samples increase GPU time.",
+                    ][i - RT_SHADOW]
+                } else {
                     [
                         "All species keep their size ratios.",
                         "Monitoring still covers every program.",
@@ -651,8 +718,8 @@ impl Dock {
                         "Use B to switch glow on or off.",
                         "Limit messages as apps open or close.",
                         "Extra passes cost more GPU time.",
-                    ][i],
-                );
+                    ][i]
+                });
             }
             let col = if disabled {
                 rgba(0x647d93, 1.)
@@ -755,7 +822,20 @@ impl Dock {
             ],
         };
         if self.tab == 3 && self.rtx {
-            if self.page == 1 && self.nr_active && !self.pending {
+            if self.page == 3 {
+                lines[0] = if self.tracing {
+                    format!("DXR 1.1  ·  {} × {}", self.rendered.0, self.rendered.1)
+                } else {
+                    "Ray tracing off".into()
+                };
+                lines[2] = if self.tracing && self.ray_ms > 0. {
+                    format!("Ray tracing  ·  {:.2} ms GPU", self.ray_ms)
+                } else if self.tracing {
+                    "Tracing before DLSS".into()
+                } else {
+                    "Adjust settings, then switch it on.".into()
+                };
+            } else if self.page == 1 && self.nr_active && !self.pending {
                 lines[0] = format!(
                     "{}× {}  ·  {} × {}",
                     self.live_passes,
@@ -773,7 +853,8 @@ impl Dock {
         for (i, line) in lines.iter().enumerate() {
             p.text(l, cy + i as f32 * 17. * s, 11.6 * s, i == 0, if i == 0 { teal } else { dim }, line);
         }
-        let presets = match self.tab {
+        let presets = match self.preset_tab() {
+            4 => ["Light", "Reset", "Ultra"],
             1 => ["Sparse", "Reset", "Full"],
             2 => ["Clear", "Reset", "Radiant"],
             _ => ["Eco", "Reset", "Boost"],
@@ -781,7 +862,7 @@ impl Dock {
         let pw = (width - 12. * s) / 3.;
         for (j, name) in presets.iter().enumerate() {
             let mut t = self.tune;
-            t.preset(self.tab, j);
+            t.preset(self.preset_tab(), j);
             self.button(
                 p,
                 [l + (pw + 6. * s) * j as f32, y + h - 38. * s, pw, 25. * s],
@@ -827,12 +908,12 @@ mod tests {
             dock.press((230. * s, 52. * s));
             assert_eq!(dock.tab, 3);
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
-            dock.press((221. * s, 83. * s));
+            dock.press((169. * s, 83. * s));
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
             dock.press((262. * s, 204. * s));
             dock.drag = None;
             assert_eq!(dock.tune.0[FG], 4);
-            dock.press((132. * s, 83. * s));
+            dock.press((108. * s, 83. * s));
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
             dock.press((30. * s, 117. * s));
             assert_eq!(dock.tune.0[ENABLE], 0);
@@ -846,6 +927,41 @@ mod tests {
             dock.press((142. * s, 395. * s));
             assert_eq!(dock.tune, Tune::default());
         }
+    }
+    #[test]
+    fn rays_tab_has_independent_presets_and_persists() {
+        let mut p = Painter::new();
+        let mut d = Dock {
+            rtx: true,
+            tab: 3,
+            window: (1280, 720),
+            ..Default::default()
+        };
+        let draw = |d: &mut Dock, p: &mut Painter| {
+            p.begin();
+            d.clear();
+            d.draw(p, [0., 0., 278., 420.], 1., None, 10, 10, "Moonveil");
+        };
+        draw(&mut d, &mut p);
+        d.press((230., 82.));
+        assert_eq!(d.page, 3);
+        draw(&mut d, &mut p);
+        d.press((31., 115.));
+        assert_eq!(d.tune.0[RT_ON], 0);
+        d.press((260., 297.));
+        assert_eq!(d.tune.0[RT_SAMPLES], 4);
+        d.drag = None;
+        let off = d.tune;
+        assert_eq!(Tune::parse(&off.save()), off);
+        d.press((33., 394.));
+        assert_eq!(d.tune.0[RT_SAMPLES], 1);
+        d.press((231., 394.));
+        assert_eq!(d.tune.0[RT_SAMPLES], 4);
+        assert_eq!(d.tune.0[RT_ON], 1);
+        assert_eq!(d.tune.neural(), off.neural());
+        assert_eq!(d.tune.0[FG], off.0[FG]);
+        d.press((134., 394.));
+        assert_eq!(d.tune, Tune::default());
     }
     #[test]
     fn presets_are_local() {

@@ -10,14 +10,14 @@ Open **Moonveil tuning guide.html** one folder up to compare the presets. **Moon
 
 Click **Moonveil · Controls** at the top right when the dock is collapsed. In Tank, **Controls** opens Fish and the reef name opens GPU. The key rows are clickable too. Click the reef name with the minus sign to collapse the dock. On the desktop, tap a slider to set it. Choose **Open aquarium window** in Tank to switch to a focused window.
 
-Drag a slider and release to save. Hover over a slider for a hint. **Reset** applies to the whole selected tab, including all three GPU pages when GPU is open.
+Drag a slider and release to save. Hover over a slider for a hint. **Reset** applies to the whole selected tab, except that Rays has its own independent presets and reset.
 
 | Tab | What to try |
 | --- | --- |
 | Tank | Inspect CPU, memory and connection totals. Hover over a flag to see connected programs. |
 | Fish | Start at 54% size and 80% visibility. All species share one scale. Visibility uses a stable selection, so hiding fish leaves the system totals intact. Try Sparse for more open water. Choose 0 for flag size or activity alerts to hide them. |
 | Light | Adjust exposure, bloom, shafts of light, sharpness, water haze and reef glow. Clear softens highlights. Radiant brings out the corals. B controls whether the glow is enabled. |
-| GPU | Open Display, DLSS 5 or Pacing. Eco reduces resolution and disables neural rendering and frame generation. Boost requests 3× generation and a 60 FPS base cap. |
+| GPU | Open Display, DLSS 5, Pacing or Rays. Eco reduces resolution and disables neural rendering and frame generation. Boost requests 3× generation and a 60 FPS base cap. |
 
 ### Display
 
@@ -26,6 +26,16 @@ Choose **Upscale to** first, then **Render at**. The plus and minus buttons step
 ### DLSS 5
 
 Use the checkbox for an on/off comparison. It retains the pass count, strength, structure and tone. Choose 1–4 passes. **Pre-upscale** processes the smaller scene. **Post-upscale** processes the output and can cost substantially more. The plugin skipped evaluations at intermediate scales above Quality in testing, so post mode uses 50–67% or full-size DLAA. Your earlier scale returns when you leave post mode unless you changed it. The footer reports the measured stage, size and pass count when live. Let the plugin finish updating after a change. Rebuilding a feature or allocating a new target can briefly interrupt rendering.
+
+### Rays
+
+Open **GPU → Rays** in the RTX edition. Tap to change a slider in wallpaper mode or drag in a window. The **Ray tracing** checkbox keeps your values for comparisons. **Light** traces one sample per effect, **Reset** restores two and **Ultra** uses four. Each preset also sets effect strengths and roughness. These controls leave your DLSS and frame generation settings alone.
+
+- **Soft shadows** traces visibility toward the surface light. **Ambient occlusion** darkens close contact between fish, rocks and the reef.
+- **Reflections** controls reflected light on the water and geometry. **Surface roughness** spreads the reflected rays. Set an effect to zero to skip its rays.
+- **Samples per effect** increases the number of rays per enabled effect at the scene resolution. The GPU readout measures the instance structure rebuild and ray pass, averaged over recent frames. It excludes DLSS and the rest of the scene.
+
+The renderer uses inline DirectX Raytracing 1.1 before DLSS. It traces the reef, optional garden and individual fish meshes with current positions, rotations and scales. Secondary rays use resting meshes for fins and plants. Translucent jellyfish and particles do not enter the acceleration structure. Reflections sample the rendered material when visible and approximate colors for hidden surfaces. The native renderer keeps its existing lighting.
 
 ### Pacing
 
@@ -56,7 +66,7 @@ The translucent moon jellies and luminous lanternfish are decorative. They do no
 
 The **Moonveil Aquarium** desktop shortcut uses `--controls`. It opens the existing aquarium in a window when it is already running, or starts one when closed. The Windows startup entry uses `--wallpaper`. The tray menu can toggle startup and change reef controls in wallpaper mode. Studio keeps its own preferences in `%APPDATA%\PC Aquarium Studio\settings.txt` and uses its own startup entry if enabled. The new tray items and status messages are in English.
 
-To reproduce the build with Rust MSVC, run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Place it in the prepared Moonveil RTX folder as `Moonveil.exe` after closing that instance. Keep the native build outside the runtime folder. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
+To reproduce the build with Rust MSVC, put the Windows SDK DirectX Shader Compiler (dxc.exe) on PATH or set the DXC environment variable to its full path. Then run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Place it in the prepared Moonveil RTX folder as `Moonveil.exe` after closing that instance. Keep the native build outside the runtime folder. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
 
 The local runtime contains Streamline 2.14.16 under `streamline`, DLSS models under `dlss`, the compatibility plugin at `mfg/MFGUnlocker.dll` and `nvngx_dlssnr.dll` next to the executable. These binaries, logs and runtime settings stay outside Git. Studio uses its own copies. The experimental DirectX 12 path is in `src/rtx.rs`. The Streamline bindings in `src/streamline.rs` were adapted from the local Larp GPU code in vodka-v055-mods under GPL-3.0-or-later. See `LICENSE-streamline.txt` for that component. The upstream aquarium license remains in `LICENSE`. This is a local build with no publication or runtime redistribution.
 
