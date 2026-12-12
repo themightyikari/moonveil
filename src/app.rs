@@ -23,6 +23,7 @@ use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    pub studio: scene::Studio,
     pub demo: bool,
     /// Günün saatini sabitler (0..24); yoksa bilgisayarın saati kullanılır.
     pub hour: Option<f32>,
@@ -71,6 +72,7 @@ pub fn default_scale(w: u32, h: u32) -> f32 {
 }
 
 pub struct Core {
+    pub studio: scene::Studio,
     pub gpu: Gpu,
     pub renderer: Renderer,
     pub painter: Painter,
@@ -139,6 +141,7 @@ impl Core {
             source,
             time: 0.0,
             drift: 0.0,
+            studio: opts.studio,
             hour_fixed: opts.hour,
             tod: opts.tod.filter(|i| *i < TIMES.len()),
             cursor: None,
@@ -374,7 +377,7 @@ impl Core {
         let (iw, ih) = self.renderer.size();
         let cam = self.camera();
         let hour = self.hour();
-        let look = scene::look_for(hour, self.world.turbidity());
+        let look = scene::look_for(hour, self.world.turbidity(), self.studio);
         // Gölgelendiriciler tek duyarlıklı çalışır; zaman, duyarlığın yettiği bir aralıkta sarılır.
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
         let globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);

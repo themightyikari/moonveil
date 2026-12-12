@@ -270,6 +270,19 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // Fareyle üzerine gelinen balığın çevresi ışıldar.
     col = col + (vec3<f32>(0.45, 0.85, 1.0) * pow(1.0 - ndv, 3.0) * 0.75 + vec3<f32>(0.018, 0.045, 0.06)) * in.tint.w;
 
+    // A broad fill from the front glass restores warm colours in shadow.
+    let edge = pow(1.0-ndv, 3.1);
+    let noon = 1.0-G.misc.x;
+    let moon = G.cam_right.w > 1.5;
+    let sheen = select(vec3<f32>(0.28,0.84,1.0),vec3<f32>(0.15,0.94,0.92),moon);
+    if (!is_eye) {
+        col += albedo * vec3<f32>(0.39,0.24,0.19) * (0.22+0.78*noon) * (0.45+0.55*ndv);
+        col += sheen * edge * (0.033 + 0.095 * saturate(n.y) + 0.33*G.absorb.w);
+        col += G.absorb.w * (albedo * 0.108 + sheen * 0.19 * silver * hue);
+    } else {
+        let glint = 1.0 - smoothstep(0.07,0.18,length(in.aux.xy-vec2<f32>(-0.25,0.30)));
+        col += vec3<f32>(1.4,1.8,2.0)*glint;
+    }
     col = apply_fog(col, in.wpos);
     col = mix(col, water_radiance(-v), see);
     return vec4<f32>(col, cover);

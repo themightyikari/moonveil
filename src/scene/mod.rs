@@ -2,6 +2,32 @@
 
 pub mod env;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reef {
+    #[default]
+    Lagoon,
+    Ember,
+    Moonveil,
+}
+
+impl Reef {
+    pub const ALL: [Self; 3] = [Self::Lagoon, Self::Ember, Self::Moonveil];
+    pub fn name(self) -> &'static str {
+        match self { Self::Lagoon => "Lagoon", Self::Ember => "Ember", Self::Moonveil => "Moonveil" }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.name().eq_ignore_ascii_case(s))
+    }
+    pub fn next(self) -> Self { Self::ALL[(self as usize + 1) % Self::ALL.len()] }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Studio {
+    pub reef: Reef,
+    pub glow: bool,
+    pub garden: bool,
+}
+
 use crate::gfx::Globals;
 use crate::util::*;
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -72,6 +98,7 @@ impl Camera {
 /// Günün saatine ve sistemin yüküne göre suyun görünümü.
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
+    pub studio: Studio,
     pub night: f32,
     pub sun_dir: Vec3,
     pub sun_int: f32,
@@ -95,7 +122,7 @@ fn v3(c: [f32; 3]) -> Vec3 {
 }
 
 /// `hour`: 0..24 yerel saat. `turbidity`: 0 (berrak) .. 1 (bulanık; bellek doluyken).
-pub fn look_for(hour: f32, turbidity: f32) -> Look {
+pub fn look_for(hour: f32, turbidity: f32, studio: Studio) -> Look {
     let h = hour.rem_euclid(24.0);
     let day = smoothstep(5.3, 7.6, h) * (1.0 - smoothstep(17.6, 20.3, h));
     let night = 1.0 - day;
@@ -116,9 +143,13 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
 
     let t = saturate(turbidity);
     let clear = |day_c: u32, night_c: u32| v3(hex(day_c)).lerp(v3(hex(night_c)), night);
-    let mut water_top = clear(0x58c9d8, 0x1b4c86);
-    let mut water_mid = clear(0x127fa3, 0x0b2f66);
-    let mut water_deep = clear(0x04304f, 0x03112b);
+    let (mut water_top, mut water_mid, mut water_deep, light, intensity) = match studio.reef {
+        Reef::Lagoon => (clear(0x60efde,0x14578c), clear(0x047a91,0x07265a), clear(0x061e40,0x030b21), Vec3::new(1.0,1.0,0.96), 1.0),
+        Reef::Ember => (clear(0xffb36a,0xa56074), clear(0x365775,0x30204a), clear(0x161632,0x120922), Vec3::new(1.3,0.69,0.38), 1.04),
+        Reef::Moonveil => (clear(0x6066cf,0x44399d), clear(0x191954,0x120f41), clear(0x050922,0x040617), Vec3::new(0.48,0.56,1.35), 0.52),
+    };
+    let sun_col = sun_col * light;
+    let sun_int = sun_int * intensity;
     // Bulanık su yeşile döner ve daha az ışık geçirir.
     let murk = Vec3::new(0.62, 1.0, 0.72);
     water_top = water_top.lerp(water_top * murk, t * 0.8) * (1.0 + 0.25 * golden);
@@ -128,10 +159,11 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
     water_top = water_top.lerp(Vec3::new(0.96, 0.6, 0.36), golden * 0.5);
     water_mid = water_mid.lerp(water_mid * Vec3::new(1.25, 0.95, 0.9), golden * 0.5);
 
-    let amb_up = (water_top * 0.62 + Vec3::splat(0.01)) * lerp(1.0, 1.15, night);
+    let amb_up = Vec3::new(0.08,0.052,0.044) * (1.0 - night * 0.70) + (water_top * 0.62 + Vec3::splat(0.01)) * lerp(1.0, 1.15, night);
     let amb_dn = water_deep * 1.25 + water_mid * 0.1;
-    let absorb = Vec3::new(0.105, 0.043, 0.031) * (1.0 + 1.5 * t);
+    let absorb = Vec3::new(0.059, 0.036, 0.028) * (1.0 + 1.5 * t);
     Look {
+        studio,
         night,
         sun_dir,
         sun_int,
@@ -142,11 +174,11 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
         water_mid,
         water_top,
         absorb,
-        fog_start: lerp(6.0, 3.0, t),
+        fog_start: lerp(8.0, 3.0, t),
         turbidity: t,
         shaft: lerp(1.0, 0.55, night) * (1.0 + 0.5 * golden),
         exposure: lerp(1.0, 1.4, night),
-        glow: smoothstep(0.55, 1.0, night),
+        glow: if studio.glow { if studio.reef == Reef::Moonveil { 1.0 } else { 0.075 + 0.925 * night } } else { 0.0 },
         caustic: lerp(1.0, 0.75, night) * (1.0 - 0.4 * t),
     }
 }
@@ -182,7 +214,7 @@ pub fn globals(cam: &Camera, look: &Look, time: f32, current: f32, drift: f32, w
         screen: [wf, hf, 1.0 / wf, 1.0 / hf],
         misc: [look.night, current, look.shaft, look.exposure],
         absorb: v4(look.absorb, look.glow),
-        cam_right: v4(r, 0.0),
-        cam_up: v4(u, 0.0),
+        cam_right: v4(r, look.studio.reef as u8 as f32),
+        cam_up: v4(u, look.studio.garden as u8 as f32),
     }
 }

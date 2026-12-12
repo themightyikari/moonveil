@@ -15,6 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCmd {
+    Reef,
+    Glow,
+    Garden,
     ToggleWallpaper,
     Fullscreen,
     Labels,
@@ -33,6 +36,9 @@ pub enum TrayCmd {
 }
 
 /// Menüdeki onay işaretleri için uygulamanın durumu.
+pub const F_GLOW: u32 = 16;
+pub const F_GARDEN: u32 = 32;
+pub const F_REEF_SHIFT: u32 = 20;
 pub const F_WALLPAPER: u32 = 1;
 pub const F_PANEL: u32 = 2;
 pub const F_DEMO: u32 = 4;
@@ -84,6 +90,11 @@ unsafe fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> HMENU {
         AppendMenuW(menu, MF_POPUP, sub as usize, t(Msg::MenuScreen).as_ptr());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    let reef = crate::scene::Reef::ALL[((flags >> F_REEF_SHIFT) % 3) as usize];
+    AppendMenuW(menu, MF_STRING, 10, wide(&format!("Next reef  ·  {}\tR", reef.name())).as_ptr());
+    AppendMenuW(menu, MF_STRING | check(F_GARDEN), 11, wide("Coral garden\tC").as_ptr());
+    AppendMenuW(menu, MF_STRING | check(F_GLOW), 13, wide("Bioluminescence\tB").as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(menu, MF_STRING | check(F_PANEL), 4, t(Msg::MenuPanel).as_ptr());
     AppendMenuW(menu, MF_STRING, 3, t(Msg::MenuLabels).as_ptr());
     AppendMenuW(menu, MF_STRING, 5, t(Msg::MenuTime).as_ptr());
@@ -119,6 +130,9 @@ fn command_for(id: i32, screen_count: u32) -> Option<TrayCmd> {
         7 => Some(TrayCmd::Screenshot),
         8 => Some(TrayCmd::Autostart),
         9 => Some(TrayCmd::Quit),
+        10 => Some(TrayCmd::Reef),
+        11 => Some(TrayCmd::Garden),
+        13 => Some(TrayCmd::Glow),
         n if n >= LANG_ID as i32 && n <= (LANG_ID + lang::COUNT as u32) as i32 => Some(TrayCmd::Language((n - LANG_ID as i32) as u8)),
         n if screen_count >= 2 && n > SCREEN_ID as i32 && n <= (SCREEN_ID + screen_count + 1) as i32 => {
             let k = (n - SCREEN_ID as i32) as u32;
@@ -205,7 +219,7 @@ impl Tray {
                     lpszClassName: class.as_ptr(),
                 };
                 RegisterClassW(&wc);
-                let hwnd = CreateWindowExW(0, class.as_ptr(), wide("PC Aquarium").as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null());
+                let hwnd = CreateWindowExW(0, class.as_ptr(), wide("PC Aquarium Studio").as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null());
                 if hwnd.is_null() {
                     let _ = tx.send(0);
                     return;
@@ -228,7 +242,7 @@ impl Tray {
                 nid.uCallbackMessage = WM_TRAY;
                 nid.hIcon = icon;
                 // İpucu yalnızca uygulamanın adıdır: dil değişse de doğru kalır.
-                let tip = wide("PC Aquarium");
+                let tip = wide("PC Aquarium Studio");
                 for (i, c) in tip.iter().take(127).enumerate() {
                     nid.szTip[i] = *c;
                 }
@@ -290,6 +304,9 @@ mod tests {
     fn menu_items_map_back_to_commands() {
         assert_eq!(command_for(1, 2), Some(TrayCmd::ToggleWallpaper));
         assert_eq!(command_for(9, 2), Some(TrayCmd::Quit));
+        assert_eq!(command_for(10, 1), Some(TrayCmd::Reef));
+        assert_eq!(command_for(11, 1), Some(TrayCmd::Garden));
+        assert_eq!(command_for(13, 1), Some(TrayCmd::Glow));
         assert_eq!(command_for(101, 2), Some(TrayCmd::Screen(1)));
         assert_eq!(command_for(102, 2), Some(TrayCmd::Screen(2)));
         assert_eq!(command_for(103, 2), Some(TrayCmd::Screen(Choice::All.code())));

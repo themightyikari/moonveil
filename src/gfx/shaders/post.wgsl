@@ -71,12 +71,19 @@ fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
 
     col = col + textureSampleLevel(bloom_tex, samp_lin, in.uv, 0.0).rgb * 0.1;
 
+    // Soft ribbons of light just below the surface. Attenuate at geometry.
+    let q = in.uv.x + 0.25*in.uv.y + 0.014*sin(t*0.23);
+    let bands = pow(0.5+0.5*cos(32.0*q+sin(13.0*q+t*0.21)),4.0)
+              + 0.36*pow(0.5+0.5*cos(89.0*q+sin(43.0*q-t*0.29)),6.0);
+    let veil = pow(1.0-in.uv.y, 2.2) * smoothstep(4.0,29.0,dist);
+    col += G.sun_col.rgb * vec3<f32>(0.48,0.82,1.0)*G.sun_dir.w*0.050*bands*veil;
     col = tonemap(col * G.misc.w);
+    col = max(vec3<f32>(0.0), mix(vec3<f32>(dot(col,vec3<f32>(0.2126,0.7152,0.0722))),col,1.075));
     col = col * (1.0 - dot(c, c) * 0.5);
     // Çok hafif kumlanma, ekranın gördüğü (gama) uzayda eklenir: koyu tonlarda da açık tonlarda
     // da aynı incelikte kalır ve yumuşak geçişlerdeki basamaklanmayı örter.
     let grain = pixel_noise(in.pos.xy, frame + 7.0) - 0.5;
-    let shown = pow(max(col, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)) + vec3<f32>(grain * 0.011);
+    let shown = pow(max(col, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)) + vec3<f32>(grain * 0.006);
     col = pow(max(shown, vec3<f32>(0.0)), vec3<f32>(2.2));
     return vec4<f32>(col, 1.0);
 }

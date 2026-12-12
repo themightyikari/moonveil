@@ -1,6 +1,7 @@
 //! Deniz tabanı: kum, kayalar, deniz çayırı, yosun, mercanlar, amfora.
 //! Hepsi işlemsel olarak üretilir; tek bir köşe/dizin arabelleğinde toplanır.
 
+mod garden;
 use super::FLOOR_Y;
 use crate::util::*;
 use bytemuck::{Pod, Zeroable};
@@ -35,6 +36,7 @@ pub struct Scenery {
     pub idx: Vec<u32>,
     /// İlk bu kadar dizin kum tabandır (gölge geçişinde çizilmez).
     pub floor_indices: u32,
+    pub bare_indices: u32,
     pub obstacles: Vec<Obstacle>,
     /// Palyaço balıklarının yuvası.
     pub anemone: Vec3,
@@ -632,5 +634,7 @@ pub fn build(seed: u64) -> Scenery {
     starfish(&mut mb, -5.8, -2.6, 0.26, 1.1, hex(0xe08a2a));
     starfish(&mut mb, 8.1, -2.3, 0.28, 2.0, hex(0xb83a6a));
 
-    Scenery { verts: mb.verts, idx: mb.idx, floor_indices, obstacles, anemone: anemone_pos }
+    let bare_indices = mb.idx.len() as u32;
+    garden::populate(&mut mb, seed);
+    Scenery { bare_indices, verts: mb.verts, idx: mb.idx, floor_indices, obstacles, anemone: anemone_pos }
 }

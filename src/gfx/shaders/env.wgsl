@@ -45,6 +45,7 @@ struct SOut {
     @location(1) nrm: vec3<f32>,
     @location(2) col: vec4<f32>,
     @location(3) local: vec3<f32>,
+    @location(4) edge: f32,
 };
 
 fn sway_pos(p: vec3<f32>, sway: vec4<f32>) -> vec3<f32> {
@@ -65,6 +66,7 @@ fn vs_scenery(in: SIn) -> SOut {
     o.nrm = in.nrm;
     o.col = in.col;
     o.local = in.pos;
+    o.edge = in.sway.w;
     return o;
 }
 
@@ -86,6 +88,7 @@ fn fs_scenery(in: SOut) -> @location(0) vec4<f32> {
     if (mat > 1.5 && mat < 2.5 && dot(n, G.cam_pos.xyz - wp) < 0.0) {
         n = -n;
     }
+    if (mat > 3.5 && dot(n, G.cam_pos.xyz - wp) < 0.0) { n = -n; }
     var sparkle = 0.0;
     var trans = 0.0;
     if (mat < 0.5) {
@@ -94,6 +97,7 @@ fn fs_scenery(in: SOut) -> @location(0) vec4<f32> {
         let ph2 = lp.x * 0.6 - lp.z * 1.4 + n1.g * 7.0;
         albedo = albedo * (0.84 + 0.1 * sin(ph) + 0.06 * sin(ph2) + 0.12 * (n2.g - 0.5));
         n = normalize(n + vec3<f32>(cos(ph) * 0.17, 0.0, cos(ph2) * 0.06 + (n2.r - 0.5) * 0.22));
+        albedo *= 1.0 - 0.91 * in.edge * G.cam_up.w;
         sparkle = pow(n2.b, 14.0) * 2.5;
     } else if (mat < 1.5) {
         // Kaya: çatlaklar koyu, üst yüzeyler yosunlu.
@@ -117,6 +121,23 @@ fn fs_scenery(in: SOut) -> @location(0) vec4<f32> {
     var col = albedo * (sun * saturate(ndl) + amb);
     col = col + albedo * sun * saturate(-ndl) * trans;
     col = col + sun * sparkle * saturate(ndl) * 0.12;
+    if (mat > 2.5) {
+        let moon = G.cam_right.w > 1.5;
+        let warm = G.cam_right.w > 0.5 && !moon;
+        let pigment = saturate(albedo.r - albedo.b * 0.38);
+        let ice = mix(vec3<f32>(0.05,0.75,0.91), vec3<f32>(0.62,0.12,0.91), pigment);
+        let living = select(albedo, ice * (0.18 + 0.72 * length(albedo)), moon);
+        let rim = smoothstep(0.04, 0.93, in.edge);
+        let pulse = 0.82 + 0.18*sin(G.cam_pos.w*0.81 + lp.x*1.65 + lp.z*0.47);
+        let mantle = select(vec3<f32>(1.0,0.61,0.23), vec3<f32>(0.06,1.0,0.93), moon);
+        let radiance = select(0.16, 0.25, mat > 3.5);
+        col = mix(col, col*vec3<f32>(0.35,0.5,1.0), select(0.0,0.65,moon));
+        if (mat > 3.5) {
+            col *= 0.74 + 0.15 * saturate(n.y);
+        }
+        col += living * radiance * (1.0-0.78*G.misc.x) * select(1.0,1.4,warm);
+        col += G.absorb.w * pulse * (living*0.33 + mantle*rim*1.28);
+    }
     col = apply_fog(col, wp);
     return vec4<f32>(col, 1.0);
 }
@@ -185,7 +206,7 @@ fn vs_snow(@builtin(vertex_index) vi: u32, @location(0) seed: vec4<f32>) -> POut
     p.z = fract(p.z + 0.01 * sin(t * 0.2 + seed.y * 30.0));
     let wob = vec3<f32>(sin(t * 0.5 + seed.z * 50.0), cos(t * 0.4 + seed.x * 50.0), sin(t * 0.3 + seed.y * 50.0)) * 0.18;
     let wp = origin + p * box + wob;
-    let size = mix(0.012, 0.05, seed.w * seed.w);
+    let size = mix(0.012, 0.05 + 0.033 * G.absorb.w, seed.w * seed.w);
     let pos = wp + (G.cam_right.xyz * c.x + G.cam_up.xyz * c.y) * size;
     var o: POut;
     o.clip = G.view_proj * vec4<f32>(pos, 1.0);

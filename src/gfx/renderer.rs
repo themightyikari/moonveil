@@ -68,6 +68,7 @@ pub struct Renderer {
     scenery_vb: wgpu::Buffer,
     scenery_ib: wgpu::Buffer,
     scenery_count: u32,
+    bare_count: u32,
     floor_count: u32,
     surface_vb: wgpu::Buffer,
     snow_vb: wgpu::Buffer,
@@ -403,6 +404,7 @@ impl Renderer {
             scenery_vb,
             scenery_ib,
             scenery_count: scenery.idx.len() as u32,
+            bare_count: scenery.bare_indices,
             floor_count: scenery.floor_indices,
             surface_vb,
             snow_vb,
@@ -480,6 +482,7 @@ impl Renderer {
 
     /// Bütün geçişleri kodlar; çağıran isterse ekleme yapıp gönderir.
     pub fn encode(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>, out: &wgpu::TextureView) -> wgpu::CommandEncoder {
+        let visible_indices = if frame.globals.cam_up[3] > 0.0 { self.scenery_count } else { self.bare_count };
         gpu.queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&frame.globals));
         self.fish.upload(gpu, frame.fish);
         self.bubble_count = frame.bubbles.len() as u32;
@@ -512,7 +515,7 @@ impl Renderer {
             pass.set_pipeline(&self.scenery_shadow_pl);
             pass.set_vertex_buffer(0, self.scenery_vb.slice(..));
             pass.set_index_buffer(self.scenery_ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(self.floor_count..self.scenery_count, 0, 0..1);
+            pass.draw_indexed(self.floor_count..visible_indices, 0, 0..1);
             self.fish.draw(&mut pass, true);
         }
         {
@@ -538,7 +541,7 @@ impl Renderer {
             pass.set_pipeline(&self.scenery_pl);
             pass.set_vertex_buffer(0, self.scenery_vb.slice(..));
             pass.set_index_buffer(self.scenery_ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.scenery_count, 0, 0..1);
+            pass.draw_indexed(0..visible_indices, 0, 0..1);
 
             self.fish.draw(&mut pass, false);
 

@@ -1,4 +1,4 @@
-//! PC Aquarium — bilgisayarının akvaryumu.
+//! PC Aquarium Studio — bilgisayarının akvaryumu.
 //!
 //! Çalışan her program bir balıktır: belleği boyunu, işlemci kullanımı hızını belirler.
 //! Ağ bağlantıları, gittikleri ülkenin bayrağını taşıyan baloncuklar olarak yüzeye çıkar.
@@ -62,7 +62,7 @@ use winit::platform::windows::WindowAttributesExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Fullscreen, Icon, Window, WindowId};
 
-const USAGE_TR: &str = "PC Aquarium — bilgisayarının akvaryumu
+const USAGE_TR: &str = "PC Aquarium Studio — bilgisayarının akvaryumu
 
 Kullanım: pc-aquarium [seçenekler]
 
@@ -71,6 +71,9 @@ Kullanım: pc-aquarium [seçenekler]
   --monitor N        Kullanılacak ekran (1 ana ekran, 2, ...); verilmezse menüde seçilen
   --span             Bütün ekranlara yay: tek geniş akvaryum
   --demo             Gerçek programlar yerine örnek veriyle çalış
+  --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
+  --garden           Mercan bahçesi (C, kapatmak için --no-garden)
+  --glow             Biyolüminesans (B, kapatmak için --no-glow)
   --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
   --no-panel         Sistem özeti panelini gizle
   --hour SAAT        Günün saatini sabitle (0-24); verilmezse bilgisayarın saati
@@ -84,7 +87,7 @@ Tuşlar: L etiketler, H panel, T gün/gece, D demo, W duvar kâğıdı, F11 tam 
         M ekran, S görüntü kaydet, G dil, Esc çıkış. Sol tık yem atar, sağ tık ürkütür
         (duvar kâğıdında sağ tık Windows'un menüsünü açar; orada orta tık ürkütür).";
 
-const USAGE_EN: &str = "PC Aquarium — your computer's fish tank
+const USAGE_EN: &str = "PC Aquarium Studio — your computer's fish tank
 
 Usage: pc-aquarium [options]
 
@@ -93,6 +96,9 @@ Usage: pc-aquarium [options]
   --monitor N        Screen to use (1 is the main one, 2, ...); the menu choice by default
   --span             Stretch across all screens: one wide aquarium
   --demo             Use sample data instead of your real programs
+  --reef NAME        Lagoon / Ember / Moonveil (R cycles)
+  --garden           Coral garden (C, disable with --no-garden)
+  --glow             Bioluminescence (B, disable with --no-glow)
   --labels MODE      Fish names: big (largest only), all, off
   --no-panel         Hide the system summary panel
   --hour HOUR        Fix the time of day (0-24); the system clock by default
@@ -181,7 +187,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
     }
     let mut cli = Cli {
         mode: Mode::Window,
-        opts: Options { demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        opts: Options { studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
         shot: None,
         gallery: None,
         focus: None,
@@ -226,6 +232,14 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--wallpaper" | "-w" => cli.mode = Mode::Wallpaper,
             "--fullscreen" | "-f" => cli.mode = Mode::Fullscreen,
             "--window" => cli.mode = Mode::Window,
+            "--reef" => {
+                cli.opts.studio.reef = scene::Reef::parse(&value("--reef")?)
+                    .ok_or_else(|| "Choose --reef lagoon, ember or moonveil".to_string())?;
+            }
+            "--no-glow" => cli.opts.studio.glow = false,
+            "--no-garden" => cli.opts.studio.garden = false,
+            "--glow" => cli.opts.studio.glow = true,
+            "--garden" => cli.opts.studio.garden = true,
             "--demo" => cli.opts.demo = true,
             "--no-panel" => cli.opts.panel = false,
             "--no-help" => cli.opts.help = false,
@@ -392,7 +406,7 @@ fn message_box(text: &str, error: bool) {
     }
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK};
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("PC Aquarium").as_ptr(), MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION }) };
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("PC Aquarium Studio").as_ptr(), MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION }) };
 }
 
 /// Tek tek türleri yakından görmek için sınama görüntüsü.
@@ -409,7 +423,7 @@ fn run_gallery(cli: &Cli, out: &str) -> Result<(), String> {
     let atlas = flags::FlagAtlas::new();
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, w, h, &assets, &scenery, &atlas.pixels);
     let cam = scene::Camera::new(w as f32 / h as f32, 0.0);
-    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0);
+    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0, cli.opts.studio);
     let time = cli.time;
     let globals = scene::globals(&cam, &look, time, 0.2, time * 0.006, w, h);
     let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
@@ -839,7 +853,7 @@ fn hwnd_of(window: &Window) -> Result<isize, String> {
 fn pictures_path() -> std::path::PathBuf {
     let t = sys::local_time();
     let name = format!("pc-aquarium-{:04}{:02}{:02}-{:02}{:02}{:02}.png", t.0, t.1, t.2, t.3, t.4, t.5);
-    let dir = std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Pictures").join("PC Aquarium")).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Pictures").join("PC Aquarium Studio")).unwrap_or_else(|| std::path::PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
     dir.join(name)
 }
@@ -896,7 +910,7 @@ impl App {
     /// Verilen kipte pencereyi (ve ilk seferde çizim çekirdeğini) açar.
     fn open(&mut self, el: &ActiveEventLoop, mode: Mode) -> Result<(), String> {
         let icon = Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok();
-        let mut attrs = Window::default_attributes().with_title("PC Aquarium").with_window_icon(icon);
+        let mut attrs = Window::default_attributes().with_title("PC Aquarium Studio").with_window_icon(icon);
         if self.cli.exit_after.is_some() {
             // Süreli sınama çalıştırması: kullanıcının üzerinde çalıştığı pencereden odağı alma.
             attrs = attrs.with_active(false);
@@ -999,7 +1013,7 @@ impl App {
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
         }
     }
 
@@ -1098,6 +1112,9 @@ impl App {
             f |= F_WALLPAPER;
         }
         if let Some(core) = &self.core {
+            f |= (core.studio.reef as u32) << sys::tray::F_REEF_SHIFT;
+            if core.studio.glow { f |= sys::tray::F_GLOW; }
+            if core.studio.garden { f |= sys::tray::F_GARDEN; }
             if core.hud.panel {
                 f |= F_PANEL;
             }
@@ -1127,6 +1144,28 @@ impl App {
                 self.cli.saved_lang = choice;
                 if let Some(core) = &mut self.core {
                     core.language_changed();
+                }
+                self.save_settings();
+            }
+            TrayCmd::Reef | TrayCmd::Glow | TrayCmd::Garden => {
+                if let Some(core) = &mut self.core {
+                    let look = &mut core.studio;
+                    let text = match cmd {
+                        TrayCmd::Reef => {
+                            look.reef = look.reef.next();
+                            look.reef.name()
+                        }
+                        TrayCmd::Glow => {
+                            look.glow = !look.glow;
+                            if look.glow { "Bioluminescence on" } else { "Bioluminescence off" }
+                        }
+                        _ => {
+                            look.garden = !look.garden;
+                            if look.garden { "Coral garden on" } else { "Coral garden off" }
+                        }
+                    };
+                    core.hud.say(text.to_string());
+                    self.cli.opts.studio = *look;
                 }
                 self.save_settings();
             }
@@ -1667,6 +1706,9 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Key::Character(c) => match c.to_lowercase().as_str() {
+                        "r" => self.command(el, TrayCmd::Reef),
+                        "b" => self.command(el, TrayCmd::Glow),
+                        "c" => self.command(el, TrayCmd::Garden),
                         "l" => self.command(el, TrayCmd::Labels),
                         "h" => self.command(el, TrayCmd::Panel),
                         "t" => self.command(el, TrayCmd::TimeOfDay),

@@ -445,10 +445,10 @@ fn bonito_body(u: f32, ys: f32, n: f32) -> Skin {
 }
 
 fn grouper_body(u: f32, v: f32, ys: f32, seed: u32) -> Skin {
-    let base = hex(0x6a4a30);
-    let dark = hex(0x33231a);
-    let pale = hex(0xb79f7a);
-    let belly = hex(0xa48d6c);
+    let base = hex(0xe64c24);
+    let dark = hex(0x801c28);
+    let pale = hex(0xff9640);
+    let belly = hex(0xffcb7e);
     let m = fbm2(u * 9.0, v * 5.0, 4, seed + 11);
     let blot = fbm2(u * 5.0 + 3.0, v * 2.8, 3, seed + 23);
     let fr = fbm2(u * 60.0, v * 30.0, 2, seed + 5);
@@ -456,6 +456,17 @@ fn grouper_body(u: f32, v: f32, ys: f32, seed: u32) -> Skin {
     s.tint(pale, smoothstep(0.56, 0.68, blot) * 0.78);
     s.tint(belly, smoothstep(-0.3, -0.9, ys) * 0.8);
     s.shade(1.0 - 0.25 * smoothstep(0.6, 0.8, fr));
+    // Coral hind: irregular sapphire ocelli with dark margins. Jitter the
+    // centre within each cell, preserving an unbroken rim at cell edges.
+    let x = u*18.0 + 0.36*(v*10.0).sin();
+    let y = v*10.0 + 0.22*(u*16.0).sin();
+    let (i,j) = (x.floor() as i32,y.floor() as i32);
+    let dx = x.fract()-0.26-hash2(i,j,seed+91)*0.48;
+    let dy = y.fract()-0.26-hash2(i,j,seed+93)*0.48;
+    let r = (dx*dx + dy*dy).sqrt() / (0.105+0.105*hash2(i,j,seed+95));
+    let mask = smoothstep(0.02,0.12,u) * smoothstep(0.98,0.79,ys.abs());
+    s.tint(hex(0x290e35), (1.0-smoothstep(0.94,1.24,r))*mask);
+    s.tint(hex(0x38dfff), (1.0-smoothstep(0.55,0.88,r))*mask);
     // Kalın koyu dudaklar.
     s.tint(dark, smoothstep(0.03, 0.0, u) * 0.6);
     s.silver = 0.05;
@@ -488,8 +499,8 @@ fn shark_body(u: f32, ys: f32, n: f32) -> Skin {
 }
 
 fn whale_body(u: f32, v: f32, ys: f32, n: f32, seed: u32) -> Skin {
-    let top = hex(0x2a2e34);
-    let mid = hex(0x3b4048);
+    let top = hex(0x102945);
+    let mid = hex(0x276383);
     let white = hex(0xd9dad8);
     let mut s = Skin::new(mix3(top, mid, n));
     // Boğazdan karna uzanan düzensiz beyaz alan.
@@ -509,6 +520,12 @@ fn whale_body(u: f32, v: f32, ys: f32, n: f32, seed: u32) -> Skin {
         s.height += b * 0.9;
         s.shade(1.0 + 0.2 * b);
     }
+    // A broken trail of pearl flecks along the shoulder of the whale.
+    let line = ys - 0.14 - 0.11*(u*8.0).sin();
+    let ribbon = (-((line / 0.17).powi(2))).exp() * smoothstep(0.06,0.3,u);
+    s.tint(hex(0x51d9cf), ribbon*0.32);
+    let pearl = fbm2(u*83.0, v*21.0, 2, seed+57);
+    s.tint(hex(0xbafff7), ribbon*smoothstep(0.61,0.79,pearl));
     // Deriye yapışmış midyeler ve yara izleri: düzensiz, soluk benekler.
     let specks = fbm2(u * 46.0 + 9.0, v * 23.0, 2, seed + 3);
     let scars = fbm2(u * 9.0, v * 30.0 + 4.0, 3, seed + 13);
@@ -532,6 +549,8 @@ fn manta_skin(u: f32, v: f32, seed: u32) -> Skin {
     let mut s;
     if top {
         s = Skin::new(mul3(hex(0x14171b), 0.8 + 0.5 * n));
+        let fleck = fbm2(t*42.0, c*26.0, 2, seed+12);
+        s.tint(hex(0x62eeee), smoothstep(0.68,0.79,fleck)*0.88);
         // Omuzlardaki soluk "V" lekeleri.
         let edge = (n - 0.5) * 0.18;
         let patch = blob(t + edge, c, 0.3, 0.2, 0.26, 0.13) * smoothstep(0.03, 0.12, t);
@@ -555,6 +574,11 @@ fn manta_skin(u: f32, v: f32, seed: u32) -> Skin {
     let mouth = smoothstep(0.035, 0.0, c) * smoothstep(0.075, 0.05, t);
     s.tint(hex(0x08090a), mouth * 0.9);
     s.height = (n - 0.5) * 0.15;
+    if !top {
+        let curve = c - 0.37 + 0.25*t;
+        let edge = 1.0 - smoothstep(0.01,0.045,(curve+0.018*(t*26.0).sin()).abs());
+        s.tint(hex(0x309caa), 0.55*edge);
+    }
     s.silver = 0.03;
     s.rough = 0.5;
     s
@@ -609,13 +633,13 @@ fn fin_style(id: SpeciesId, tile: u32) -> FinStyle {
         (Bonito, TILE_FINLET) => solid(0x4d4a2a, 0x2a2c1c),
         (Bonito, TILE_PECTORAL) | (Bonito, TILE_PELVIC) => solid(0x26333e, 0x141c24),
         (Bonito, _) => edge(style(0x22303b, 0x1a252e, 16.0, 0.82, 0.97), 0x0e151b, 0.12),
-        (Grouper, _) => edge(style(0x5a3f2a, 0x6e5238, 18.0, 0.88, 0.98), 0x2a1c14, 0.14),
+        (Grouper, _) => edge(style(0xc83826, 0x8b2233, 18.0, 0.88, 0.98), 0xffae41, 0.14),
         (Shark, TILE_DORSAL) => edge(solid(0x6a6763, 0xb5b0a6), 0x0d0d0f, 0.3),
         (Shark, TILE_CAUDAL) => edge(solid(0x6a6763, 0x77726b), 0x0d0d0f, 0.2),
         (Shark, TILE_PECTORAL) => edge(solid(0x6a6763, 0x716d67), 0x0d0d0f, 0.22),
         (Shark, _) => edge(solid(0x6a6763, 0x77726b), 0x141416, 0.3),
         (Whale, TILE_PECTORAL) => solid(0x9c9e9c, 0xd9dad8),
-        (Whale, _) => solid(0x2a2e34, 0x1d2025),
+        (Whale, _) => solid(0x102945, 0x08182c),
         (Manta, _) => solid(0x14171b, 0x14171b),
     }
 }
@@ -692,7 +716,7 @@ fn fin_skin(sp: &Species, tile: u32, a: f32, b: f32, seed: u32) -> Skin {
             // Uzun yüzgeç beyazdır; ön kenarı ve kökü düzensiz koyu lekelidir.
             let m = fbm2(a * 2.2, b * 3.0, 4, seed + 77);
             let lead = smoothstep(0.34, 0.0, a) * 0.5 + smoothstep(0.3, 0.0, b) * 0.45;
-            s.tint(hex(0x2a2e34), smoothstep(0.42, 0.62, m * 0.7 + lead) * 0.9);
+            s.tint(hex(0x102945), smoothstep(0.42, 0.62, m * 0.7 + lead) * 0.9);
             s.height = (m - 0.5) * 0.3;
         }
         (SpeciesId::Clown, TILE_DORSAL) => {

@@ -1,6 +1,6 @@
 //! Kalıcı ayarlar ve Windows açılışında başlatma.
 //!
-//! Ayarlar `%APPDATA%\PC Aquarium\settings.txt` dosyasında, `anahtar=değer` satırları olarak durur.
+//! Ayarlar `%APPDATA%\PC Aquarium Studio\settings.txt` dosyasında, `anahtar=değer` satırları olarak durur.
 //! Açılışta başlatma, Windows'un bu iş için ayırdığı kullanıcıya özel kayıt anahtarına
 //! (HKCU\...\Run) tek bir değer yazar; yönetici izni gerekmez.
 
@@ -11,6 +11,9 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub reef: crate::scene::Reef,
+    pub glow: bool,
+    pub garden: bool,
     pub labels: Labels,
     pub panel: bool,
     /// Elle seçilmiş gün saati (0 sabah .. 3 gece); `None` = bilgisayarın saati.
@@ -23,12 +26,12 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
+        Settings { reef: Default::default(), glow: true, garden: true, labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
     }
 }
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("PC Aquarium").join("settings.txt"))
+    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("PC Aquarium Studio").join("settings.txt"))
 }
 
 impl Settings {
@@ -38,6 +41,9 @@ impl Settings {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
             match key.trim() {
+                "reef" => s.reef = crate::scene::Reef::parse(value).unwrap_or_default(),
+                "glow" => s.glow = value != "0",
+                "garden" => s.garden = value != "0",
                 "labels" => {
                     s.labels = match value {
                         "all" => Labels::All,
@@ -63,7 +69,7 @@ impl Settings {
         };
         let tod = self.tod.map(|i| i.to_string()).unwrap_or_else(|| "auto".to_string());
         let lang = self.lang.map(|l| l.code()).unwrap_or("auto");
-        format!("labels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", if self.panel { 1 } else { 0 }, self.screen.to_text())
+        format!("reef={}\nglow={}\ngarden={}\nlabels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", self.reef.name(), self.glow as u8, self.garden as u8, if self.panel { 1 } else { 0 }, self.screen.to_text())
     }
 
     /// Dosya yoksa ya da okunamıyorsa varsayılanlar.
@@ -142,7 +148,7 @@ mod reg {
 }
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const RUN_NAME: &str = "PC Aquarium";
+const RUN_NAME: &str = "PC Aquarium Studio";
 
 /// Windows açılışında (duvar kâğıdı olarak) başlatılıyor mu?
 #[cfg(windows)]
@@ -199,8 +205,8 @@ mod tests {
     fn settings_survive_a_round_trip() {
         for s in [
             Settings::default(),
-            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All },
-            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2) },
+            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, reef: crate::scene::Reef::Ember, glow: false, garden: true },
+            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), reef: crate::scene::Reef::Moonveil, glow: true, garden: false },
         ] {
             assert_eq!(Settings::parse(&s.to_text()), s);
         }
@@ -217,6 +223,7 @@ mod tests {
     #[test]
     fn damaged_settings_fall_back_to_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
+        assert_eq!(Settings::parse("reef=unknown"), Settings::default());
         assert_eq!(Settings::parse("labels\ntime=99\npanel=yes\nlang=xx\nscreen=sol\nunknown=1"), Settings::default());
         // Tanınan satırlar, bozuk satırların yanında da okunur.
         assert_eq!(Settings::parse("çöp\npanel=0\n").panel, false);
