@@ -274,7 +274,7 @@ fn caudal(len: &[(f32, f32)], spread: (f32, f32)) -> CaudalFin {
 const CARANGIFORM: [f32; 3] = [0.2, -0.8, 1.6];
 
 pub fn species(id: SpeciesId) -> Species {
-    match id {
+    let mut sp = match id {
         SpeciesId::Sardine => sardine(),
         SpeciesId::Bream => bream(),
         SpeciesId::Clown => clown(),
@@ -286,7 +286,15 @@ pub fn species(id: SpeciesId) -> Species {
         SpeciesId::Shark => shark(),
         SpeciesId::Whale => whale(),
         SpeciesId::Manta => manta(),
+    };
+    // Keep the small schooling fish inexpensive. Sample the curved membranes
+    // densely enough for the trailing edge and distinct dorsal spines.
+    if !matches!(id, SpeciesId::Sardine|SpeciesId::Manta) {
+        for fin in &mut sp.median { fin.na = fin.na.max(60); }
+        for fin in &mut sp.paired { fin.na = fin.na.max(24); fin.nb=9; }
+        if let Some(fin) = &mut sp.caudal { fin.na=56; fin.nb=10; }
     }
+    sp
 }
 
 fn sardine() -> Species {
@@ -514,7 +522,7 @@ fn grouper() -> Species {
             ring: 20,
         },
         median: vec![
-            MedianFin { na: 22, ..median(TILE_DORSAL, PART_DORSAL, 0.30, 0.84, false, &[(0.0, 0.03), (0.06, 0.075), (0.25, 0.085), (0.5, 0.07), (0.62, 0.075), (0.8, 0.095), (0.93, 0.075), (1.0, 0.03)], (20.0, 50.0)) },
+            MedianFin { na: 22, ..median(TILE_DORSAL, PART_DORSAL, 0.26, 0.88, false, &[(0.0, 0.008), (0.06, 0.055), (0.25, 0.093), (0.5, 0.057), (0.62, 0.064), (0.8, 0.11), (0.93, 0.082), (1.0, 0.008)], (20.0, 50.0)) },
             median(TILE_ANAL, PART_ANAL, 0.62, 0.82, true, &[(0.0, 0.03), (0.35, 0.09), (0.75, 0.08), (1.0, 0.03)], (25.0, 50.0)),
         ],
         caudal: Some(caudal(&[(0.0, 0.17), (0.25, 0.22), (0.5, 0.235), (0.75, 0.22), (1.0, 0.17)], (35.0, 35.0))),
@@ -522,11 +530,11 @@ fn grouper() -> Species {
             paired(TILE_PECTORAL, PART_PECT_FAN, 0.33, 110.0, 35.0, 15.0, (-35.0, 40.0), &[(0.0, 0.12), (0.35, 0.2), (0.65, 0.2), (1.0, 0.13)], 0.0),
             paired(TILE_PELVIC, PART_PELVIC, 0.36, 165.0, 15.0, 50.0, (-15.0, 25.0), &[(0.0, 0.13), (0.5, 0.12), (1.0, 0.06)], 0.0),
         ],
-        eye: EyeSpec { u: 0.115, y: 0.065, r: 0.02 },
+        eye: EyeSpec { u: 0.132, y: 0.061, r: 0.024 },
         swim: SwimSpec { mode: SwimMode::Lateral, wavelength: 1.0, tail_amp: 0.085, env: CARANGIFORM, pivot: 0.3, stride: 0.55, fin_ripple: 0.006, caudal_lag: 0.8, pect_amp: 0.45 },
         mat: MaterialSpec { silver: 0.12, rough: 0.5, irid: 0.05, scale_bump: 0.7, fin_translucency: 0.3, iris: [0.7, 0.5, 0.2], pupil: 0.56 },
         beh: BehaviorSpec { base_len: 1.6, min_scale: 0.5, max_scale: 2.6, speed_idle: 0.25, speed_max: 1.8, turn_rate: 1.8, y_range: (0.06, 0.45), z_range: (-9.0, 4.0), timid: 0.2, predator: false, schooling: 0.0 },
-        scales: ScaleSpec { count: 90.0, start_u: 0.33 },
+        scales: ScaleSpec { count: 69.0, start_u: 0.31 },
         gill_u: 0.32,
         tex_size: 1024,
     }

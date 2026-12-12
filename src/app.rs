@@ -382,6 +382,18 @@ impl Core {
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
         let globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
         self.lists = self.world.fish_instances();
+        if self.studio.life {
+            // Small lanternfish cruise on looping paths, independent of process counts.
+            let shoal = &mut self.lists[SpeciesId::Sardine.index()];
+            for i in 0..7 {
+                let k = i as f32;
+                let phase = shader_time * 0.152 + k * 0.158 - 1.25;
+                let pos = glam::Vec3::new(7.6*phase.sin(), -1.52+0.42*(phase*2.0).sin()+0.46*(k*2.4).cos(), 1.15+1.8*phase.cos()+0.25*k.sin());
+                let fwd = glam::Vec3::new(7.6*phase.cos(), 0.84*(phase*2.0).cos(), -1.8*phase.sin());
+                shoal.push(FishInstance::new(pos, fwd, glam::Vec3::Y, 0.90+0.25*(k*3.4).cos(),
+                    [shader_time*6.1+k,0.78,0.0,shader_time*3.8+k],[0.07,0.28,0.46,-1.0]));
+            }
+        }
         self.bubbles = self.world.bubble_instances();
         self.painter.begin();
         let view = hud::View {
@@ -396,6 +408,7 @@ impl Core {
             tod: self.tod_name(),
             demo: matches!(self.source, Source::Demo { .. }),
             wallpaper: self.wallpaper,
+            studio: self.studio,
         };
         self.hud.draw(&mut self.painter, &mut self.flags, &view);
         for (cell, px) in self.flags.pending.drain(..) {

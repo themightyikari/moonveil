@@ -126,6 +126,7 @@ pub struct View<'a> {
     pub tod: &'a str,
     pub demo: bool,
     pub wallpaper: bool,
+    pub studio: crate::scene::Studio,
 }
 
 const WHITE: u32 = 0xF2FAFF;
@@ -325,7 +326,7 @@ impl Hud {
             let tw = p.measure(px, false, text);
             let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
             // Sistem panelinin üstüne yazma.
-            if self.panel && x + tw > panel_left && x < v.area[2] && sp.y > v.area[1] - line && sp.y < v.area[1] + 196.0 * v.scale {
+            if self.panel && x + tw > panel_left && x < v.area[2] && sp.y > v.area[1] - line && sp.y < v.area[1] + 360.0 * v.scale {
                 continue;
             }
             let clear = |y: f32, placed: &[[f32; 4]]| placed.iter().all(|r| x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]);
@@ -509,7 +510,10 @@ impl Hud {
         let small = 12.5 * s;
         let row = p.line_height(small);
         let flag_h = if totals.is_empty() { 0.0 } else { 22.0 * s + 10.0 * s };
-        let ph = pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
+        let stats_h = pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
+        let compact = (v.area[3] - v.area[1]) / s < 425.0;
+        let guide_h = if v.wallpaper { 83.0 } else if compact { 61.0 } else { 158.0 };
+        let ph = stats_h + guide_h*s;
         card(p, x, y, pw, ph, s);
 
         let mut cy = y + pad - 2.0 * s;
@@ -567,6 +571,44 @@ impl Hud {
                 }
             }
             self.flag_draw(p, flags, &items, cy, size, s, hover);
+        }
+        let top = y + stats_h;
+        p.rect(x+pad,top,inner,s,0.0,rgba(0x648da9,0.45));
+        let left=x+pad;
+        let right=x+pw-pad;
+        let name=v.studio.reef.name();
+        let name_w=p.measure(12.0*s,true,name);
+        p.text(left,top+9.0*s,11.5*s,true,rgba(0x8EEEDD,1.0),"CONTROLS");
+        p.text(right-name_w,top+8.5*s,12.0*s,true,rgba(0xC0BEFF,1.0),name);
+        let text = |p:&mut Painter,offset:f32,line:&str| {
+            p.text(left,top+offset*s,12.0*s,false,rgba(WHITE,0.94),line);
+        };
+        if v.wallpaper {
+            text(p,31.0,"Click to feed  ·  Middle-click to startle");
+            text(p,51.0,"Use the tray fish for settings and exit.");
+        } else if compact {
+            text(p,30.0,"Click to feed  ·  J sea life  ·  B glow");
+        } else {
+            text(p,30.0,"Click to feed  ·  Right-click to startle");
+            text(p,48.0,"Hover a program fish for details.");
+            for (i,(key,label,on)) in [
+                ("R","Cycle reefs",None),("T","Time of day",None),
+                ("J","Sea life",Some(v.studio.life)),("B","Glow",Some(v.studio.glow)),
+                ("C","Corals",Some(v.studio.garden)),("L","Labels",None),
+                ("H","Hide panel",None),("W","Wallpaper",None)
+            ].into_iter().enumerate() {
+                let tx=left+(i%2) as f32*inner*0.51;
+                let ty=top+(72.0+20.0*(i/2) as f32)*s;
+                let accent=if on==Some(false) { DIM } else { 0x97F1E5 };
+                p.rect(tx,ty,18.0*s,16.0*s,4.0*s,rgba(accent,0.15));
+                let kw=p.measure(11.0*s,true,key);
+                p.text(tx+9.0*s-kw*0.5,ty,11.0*s,true,rgba(accent,1.0),key);
+                p.text(tx+24.0*s,ty,11.5*s,false,rgba(WHITE,0.97),label);
+                if let Some(active)=on {
+                    let dx=p.measure(11.5*s,false,label);
+                    p.rect(tx+30.0*s+dx,ty+6.0*s,5.0*s,5.0*s,2.5*s,rgba(if active {0x59DEC9} else {0x65778A},1.0));
+                }
+            }
         }
         self.panel_rect = Some([x, y, pw, ph]);
         self.flag_hover = hover;

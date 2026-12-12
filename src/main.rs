@@ -72,6 +72,7 @@ Kullanım: pc-aquarium [seçenekler]
   --span             Bütün ekranlara yay: tek geniş akvaryum
   --demo             Gerçek programlar yerine örnek veriyle çalış
   --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
+  --life             Denizanası ve fener balığı (J, kapatmak için --no-life)
   --garden           Mercan bahçesi (C, kapatmak için --no-garden)
   --glow             Biyolüminesans (B, kapatmak için --no-glow)
   --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
@@ -97,6 +98,7 @@ Usage: pc-aquarium [options]
   --span             Stretch across all screens: one wide aquarium
   --demo             Use sample data instead of your real programs
   --reef NAME        Lagoon / Ember / Moonveil (R cycles)
+  --life             Jellies and lanternfish (J, disable with --no-life)
   --garden           Coral garden (C, disable with --no-garden)
   --glow             Bioluminescence (B, disable with --no-glow)
   --labels MODE      Fish names: big (largest only), all, off
@@ -187,7 +189,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
     }
     let mut cli = Cli {
         mode: Mode::Window,
-        opts: Options { studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        opts: Options { studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden, life: saved.life }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
         shot: None,
         gallery: None,
         focus: None,
@@ -239,6 +241,9 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--no-glow" => cli.opts.studio.glow = false,
             "--no-garden" => cli.opts.studio.garden = false,
             "--glow" => cli.opts.studio.glow = true,
+            "--life" => cli.opts.studio.life = true,
+            "--no-life" => cli.opts.studio.life = false,
+            "--panel" => cli.opts.panel = true,
             "--garden" => cli.opts.studio.garden = true,
             "--demo" => cli.opts.demo = true,
             "--no-panel" => cli.opts.panel = false,
@@ -423,7 +428,7 @@ fn run_gallery(cli: &Cli, out: &str) -> Result<(), String> {
     let atlas = flags::FlagAtlas::new();
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, w, h, &assets, &scenery, &atlas.pixels);
     let cam = scene::Camera::new(w as f32 / h as f32, 0.0);
-    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0, cli.opts.studio);
+    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0, scene::Studio { life: false, ..cli.opts.studio });
     let time = cli.time;
     let globals = scene::globals(&cam, &look, time, 0.2, time * 0.006, w, h);
     let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
@@ -1013,7 +1018,7 @@ impl App {
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, life: core.studio.life, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
         }
     }
 
@@ -1113,6 +1118,7 @@ impl App {
         }
         if let Some(core) = &self.core {
             f |= (core.studio.reef as u32) << sys::tray::F_REEF_SHIFT;
+            if core.studio.life { f |= sys::tray::F_LIFE; }
             if core.studio.glow { f |= sys::tray::F_GLOW; }
             if core.studio.garden { f |= sys::tray::F_GARDEN; }
             if core.hud.panel {
@@ -1147,13 +1153,17 @@ impl App {
                 }
                 self.save_settings();
             }
-            TrayCmd::Reef | TrayCmd::Glow | TrayCmd::Garden => {
+            TrayCmd::Reef | TrayCmd::Glow | TrayCmd::Garden | TrayCmd::Life => {
                 if let Some(core) = &mut self.core {
                     let look = &mut core.studio;
                     let text = match cmd {
                         TrayCmd::Reef => {
                             look.reef = look.reef.next();
                             look.reef.name()
+                        }
+                        TrayCmd::Life => {
+                            look.life = !look.life;
+                            if look.life { "Deep-sea life on" } else { "Deep-sea life off" }
                         }
                         TrayCmd::Glow => {
                             look.glow = !look.glow;
@@ -1707,6 +1717,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     Key::Character(c) => match c.to_lowercase().as_str() {
                         "r" => self.command(el, TrayCmd::Reef),
+                        "j" => self.command(el, TrayCmd::Life),
                         "b" => self.command(el, TrayCmd::Glow),
                         "c" => self.command(el, TrayCmd::Garden),
                         "l" => self.command(el, TrayCmd::Labels),

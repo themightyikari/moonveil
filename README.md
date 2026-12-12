@@ -1,12 +1,17 @@
 # PC Aquarium Studio
 
-Local Windows fork of [ahmtsahin/pc-aquarium](https://github.com/ahmtsahin/pc-aquarium) at `d2e0908` (v0.1.1 plus documentation). The Studio changes are on `studio/reef`. The original project and license are preserved below. The upstream release links download the original edition.
+Local Windows fork of [ahmtsahin/pc-aquarium](https://github.com/ahmtsahin/pc-aquarium) at `d2e0908` (v0.1.1 plus documentation). The current branch is `studio/moonveil`. The first Studio build is on `studio/reef`. The original project and license are preserved below. The upstream release links download the original edition.
 
-Open **PC Aquarium Studio.exe** in this folder. For side-by-side sample renders, open **Compare reefs.html** one folder up. The viewer is offline and its selections do not change the running app.
+Open **PC Aquarium Studio.exe** in this folder. Moonveil is the default reef for new installations. For matched sample renders and a feeding replay, open **Moonveil comparison.html** one folder up. **Compare reefs.html** shows the earlier palette choices. Both viewers work offline and leave the running app unchanged.
+
+Click in the water to scatter flakes. A ripple marks the click and uneaten flakes fade away. Right-click to startle fish. Hover over a program fish for details. The panel includes a short guide to the controls and dots marking active effects.
+
+The translucent moon jellies and luminous lanternfish are decorative. They do not represent running programs, count toward the fish total or compete for food. Their movement and lighting are in `src/gfx/shaders/medusa.wgsl`.
 
 | Key | In the live window |
 | --- | --- |
 | R | Cycle Lagoon, Ember and Moonveil |
+| J | Show or hide jellyfish and lanternfish |
 | C | Show or hide the extra coral garden |
 | B | Switch bioluminescence on or off |
 | T | Cycle morning, noon, sunset, night and system time |
@@ -18,7 +23,7 @@ Use the tray menu for the same reef controls in wallpaper mode. Studio keeps its
 
 To reproduce the build with Rust MSVC, run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Close Studio before copying that file over the local Studio executable. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
 
-For a preview, pass `--reef moonveil --glow --garden --demo --hour 23.5`. The switches `--no-glow` and `--no-garden` disable those effects. The added corals are decorative and share the same simulation as the original, so a fish can occasionally swim through a branch.
+For a preview, pass `--reef moonveil --glow --garden --life --demo --hour 23.5`. The switches `--no-glow`, `--no-garden` and `--no-life` disable individual effects. The added corals are decorative and share the same simulation as the original, so a fish can occasionally swim through a branch.
 
 The garden meshes are in `src/scene/env/garden.rs`, palettes in `src/scene/mod.rs`, fish patterns in `src/fish/texgen.rs` and lighting in `src/gfx/shaders`.
 

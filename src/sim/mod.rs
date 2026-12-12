@@ -67,6 +67,7 @@ pub enum BubbleKind {
     Flag,
     Plain,
     Food,
+    Ripple,
 }
 
 pub struct Bubble {
@@ -385,19 +386,34 @@ impl World {
 
     /// Yem at: tıklanan noktaya birkaç tane serpilir.
     pub fn feed(&mut self, at: Vec3) {
-        for _ in 0..6 {
-            let o = self.rng.in_sphere() * 0.45;
+        // Keep click bursts bounded, even under rapid input. Reserve space
+        // for network bubbles, then fan out in a loose spiral.
+        let available = (MAX_BUBBLES - 48).saturating_sub(self.bubbles.len());
+        if available < 2 { return; }
+        self.bubbles.push(Bubble { pos: at, vel: Vec3::ZERO, r: 1.12, cell: -1, age: 0.0,
+            life: 0.82, phase: 0.0, kind: BubbleKind::Ripple, pop: 0.0 });
+        let start = self.rng.range(0.0,TAU);
+        for i in 0..13.min(available-1) {
+            let phase = start + i as f32 * 2.39996;
+            let strength = self.rng.range(0.45,1.95);
+            let offset = Vec3::new(phase.cos(),phase.sin()*0.67,self.rng.sym()*0.56);
+            let o = offset * self.rng.range(0.08,0.34);
             self.bubbles.push(Bubble {
                 pos: at + o,
-                vel: Vec3::new(self.rng.sym() * 0.15, -self.rng.range(0.35, 0.6), self.rng.sym() * 0.1),
-                r: self.rng.range(0.05, 0.085),
+                vel: offset * strength - Vec3::Y * 0.18,
+                r: self.rng.range(0.066,0.139),
                 cell: -1,
                 age: 0.0,
-                life: 40.0,
+                life: self.rng.range(9.0,15.0),
                 phase: self.rng.range(0.0, TAU),
                 kind: BubbleKind::Food,
                 pop: 0.0,
             });
+        }
+        for _ in 0..5 {
+            let p = at + self.rng.in_sphere()*0.31;
+            let r = self.rng.range(0.026,0.064);
+            self.plain_bubble(p,r);
         }
     }
 
@@ -814,14 +830,17 @@ impl World {
                 continue;
             }
             match b.kind {
+                BubbleKind::Ripple => {}
                 BubbleKind::Food => {
-                    b.vel.x = lerp(b.vel.x, current * 0.25 + (t * 1.3 + b.phase).sin() * 0.1, damp(1.0, dt));
+                    let flutter = t * 3.4 + b.phase;
+                    let drift = Vec3::new(current*0.31+0.34*flutter.sin(), -0.26-b.r*2.1+0.085*(2.0*flutter).sin(),0.16*flutter.cos());
+                    b.vel = b.vel.lerp(drift,damp(1.95,dt));
                     let floor = floor_height(b.pos.x, b.pos.z) + b.r;
                     if b.pos.y > floor {
                         b.pos += b.vel * dt;
                     } else {
                         b.pos.y = floor;
-                        b.life = b.life.min(b.age + 7.0);
+                        b.life = b.life.min(b.age + 1.8);
                     }
                     for f in &self.fish {
                         if f.len < 5.0 && (f.pos + f.fwd * f.len * 0.46).distance(b.pos) < 0.12 + f.len * 0.1 {
@@ -848,7 +867,9 @@ impl World {
             }
         }
         for bi in eaten {
-            self.bubbles[bi].pop = 0.5;
+            self.bubbles[bi].pop = 0.001;
+            let p = self.bubbles[bi].pos;
+            self.plain_bubble(p,0.035);
         }
         self.bubbles.retain(|b| b.pop < 1.0);
     }
@@ -897,9 +918,18 @@ impl World {
         self.bubbles
             .iter()
             .map(|b| {
+                if b.kind == BubbleKind::Ripple {
+                    let k = saturate(b.age / b.life);
+                    let r = b.r * (0.15 + (1.0 - (1.0-k).powi(3)));
+                    return BubbleInstance { pos_r: [b.pos.x,b.pos.y,b.pos.z,r], par: [-1.0,(1.0-k).powi(2),k,2.0] };
+                }
+                if b.kind == BubbleKind::Food {
+                    let alpha = (1.0-b.pop).max(0.0)*smoothstep(0.0,0.6,b.life-b.age);
+                    return BubbleInstance { pos_r: [b.pos.x,b.pos.y,b.pos.z,b.r*alpha.sqrt()], par: [-1.0,alpha,b.phase,1.0] };
+                }
                 let fade_in = smoothstep(0.0, 0.25, b.age);
                 let (r, alpha) = if b.pop > 0.0 { (b.r * (1.0 + 0.5 * b.pop), (1.0 - b.pop).max(0.0)) } else { (b.r * (0.5 + 0.5 * fade_in), 1.0) };
-                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, r], par: [b.cell as f32, alpha, b.phase, if b.kind == BubbleKind::Food { 1.0 } else { 0.0 }] }
+                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, r], par: [b.cell as f32, alpha, b.phase, 0.0] }
             })
             .collect()
     }
@@ -950,6 +980,19 @@ mod tests {
         for _ in 0..(seconds * 30.0) as u32 {
             world.update(1.0 / 30.0, &mut |_| 0);
         }
+    }
+
+    #[test]
+    fn food_spreads_and_expires_without_filling_the_bubble_pool() {
+        let mut w = World::new(7, 1.778, vec![], Vec3::ZERO);
+        w.feed(Vec3::ZERO);
+        run(&mut w, 1.2);
+        assert!(w.bubbles.iter().any(|b| b.kind == BubbleKind::Food && b.pos.x.abs()>0.35));
+        assert!(w.bubbles.iter().all(|b| b.kind != BubbleKind::Ripple));
+        for _ in 0..100 { w.feed(Vec3::ZERO); }
+        assert!(w.bubbles.len() < MAX_BUBBLES);
+        run(&mut w, 16.0);
+        assert!(w.bubbles.iter().all(|b| b.kind != BubbleKind::Food && b.kind != BubbleKind::Ripple));
     }
 
     #[test]

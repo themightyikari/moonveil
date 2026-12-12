@@ -14,6 +14,7 @@ pub struct Settings {
     pub reef: crate::scene::Reef,
     pub glow: bool,
     pub garden: bool,
+    pub life: bool,
     pub labels: Labels,
     pub panel: bool,
     /// Elle seçilmiş gün saati (0 sabah .. 3 gece); `None` = bilgisayarın saati.
@@ -26,7 +27,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { reef: Default::default(), glow: true, garden: true, labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
+        Settings { reef: Default::default(), glow: true, garden: true, life: true, labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
     }
 }
 
@@ -43,6 +44,7 @@ impl Settings {
             match key.trim() {
                 "reef" => s.reef = crate::scene::Reef::parse(value).unwrap_or_default(),
                 "glow" => s.glow = value != "0",
+                "life" => s.life = value != "0",
                 "garden" => s.garden = value != "0",
                 "labels" => {
                     s.labels = match value {
@@ -69,7 +71,7 @@ impl Settings {
         };
         let tod = self.tod.map(|i| i.to_string()).unwrap_or_else(|| "auto".to_string());
         let lang = self.lang.map(|l| l.code()).unwrap_or("auto");
-        format!("reef={}\nglow={}\ngarden={}\nlabels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", self.reef.name(), self.glow as u8, self.garden as u8, if self.panel { 1 } else { 0 }, self.screen.to_text())
+        format!("reef={}\nglow={}\ngarden={}\nlife={}\nlabels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", self.reef.name(), self.glow as u8, self.garden as u8, self.life as u8, if self.panel { 1 } else { 0 }, self.screen.to_text())
     }
 
     /// Dosya yoksa ya da okunamıyorsa varsayılanlar.
@@ -205,8 +207,8 @@ mod tests {
     fn settings_survive_a_round_trip() {
         for s in [
             Settings::default(),
-            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, reef: crate::scene::Reef::Ember, glow: false, garden: true },
-            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), reef: crate::scene::Reef::Moonveil, glow: true, garden: false },
+            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, reef: crate::scene::Reef::Ember, glow: false, garden: true, life: false },
+            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), reef: crate::scene::Reef::Moonveil, glow: true, garden: false, life: true },
         ] {
             assert_eq!(Settings::parse(&s.to_text()), s);
         }

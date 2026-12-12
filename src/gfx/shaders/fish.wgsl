@@ -221,6 +221,8 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         e = mix(vec3<f32>(0.003, 0.003, 0.005), e, ring);
         e = mix(e, vec3<f32>(0.01, 0.009, 0.008), smoothstep(0.76, 0.97, r));
         albedo = e;
+        let iris = smoothstep(pupil-0.04,pupil+0.04,r)*(1.0-smoothstep(0.83,0.98,r));
+        albedo += S.eye.rgb*iris*fibre*0.36;
         silver = 0.32 * ring * (1.0 - smoothstep(0.74, 0.95, r));
         rough = 0.055;
     } else {
@@ -268,7 +270,24 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     var col = diffuse * (1.0 - silver * 0.55) + spec + refl;
 
     // Fareyle üzerine gelinen balığın çevresi ışıldar.
-    col = col + (vec3<f32>(0.45, 0.85, 1.0) * pow(1.0 - ndv, 3.0) * 0.75 + vec3<f32>(0.018, 0.045, 0.06)) * in.tint.w;
+    col = col + (vec3<f32>(0.45, 0.85, 1.0) * pow(1.0 - ndv, 3.0) * 0.75 + vec3<f32>(0.018, 0.045, 0.06)) * max(in.tint.w, 0.0);
+    // Negative highlight marks the decorative lanternfish. A row of
+    // photophores, tail lights and a luminous eye remain attached to the deforming mesh.
+    if (in.tint.w < -0.5) {
+        col = col * 0.24 + vec3<f32>(0.008,0.025,0.068)*(0.52+ndv);
+        let u = in.aux.x;
+        let side = in.aux.y;
+        let lane = 0.61+0.035*sin(u*8.0);
+        let light = vec3<f32>(0.06,1.0,0.77) * G.absorb.w;
+        if (!is_fin && !is_eye) {
+            let x = fract(u*9.0)-0.5;
+            let y = (side-lane)*4.5;
+            let mask = smoothstep(0.17,0.27,u)*(1.0-smoothstep(0.93,1.0,u));
+            col += light*mask*(3.2*exp(-19.0*(x*x+y*y))+0.22*exp(-6.0*y*y));
+            col += light*1.7*exp(-130.0*pow(abs(side-0.43),2.0))*smoothstep(0.89,0.96,u);
+        }
+        if (is_eye) { col += light*1.85; }
+    }
 
     // A broad fill from the front glass restores warm colours in shadow.
     let edge = pow(1.0-ndv, 3.1);
@@ -281,7 +300,15 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         col += G.absorb.w * (albedo * 0.108 + sheen * 0.19 * silver * hue);
     } else {
         let glint = 1.0 - smoothstep(0.07,0.18,length(in.aux.xy-vec2<f32>(-0.25,0.30)));
-        col += vec3<f32>(1.4,1.8,2.0)*glint;
+        col += vec3<f32>(1.4,1.8,2.0)*glint + albedo*0.64;
+        col += vec3<f32>(0.14,0.29,0.43)*exp(-14.0*dot(in.aux.xy-vec2<f32>(0.14,0.52),in.aux.xy-vec2<f32>(0.14,0.52)));
+    }
+    if (!is_eye && !is_fin && in.tint.w >= 0.0) {
+        let key = saturate(dot(n,normalize(vec3<f32>(-0.38,0.78,0.52))));
+        let light = pow(key,7.0)*(0.58+0.42*micro.r);
+        col *= 0.65+0.41*key;
+        col += vec3<f32>(0.16,0.26,0.34)*light*(0.23+0.85*silver);
+        col += albedo*vec3<f32>(0.27,0.16,0.12)*key;
     }
     col = apply_fog(col, in.wpos);
     col = mix(col, water_radiance(-v), see);

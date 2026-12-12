@@ -4,9 +4,9 @@ pub mod env;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Reef {
-    #[default]
     Lagoon,
     Ember,
+    #[default]
     Moonveil,
 }
 
@@ -26,6 +26,7 @@ pub struct Studio {
     pub reef: Reef,
     pub glow: bool,
     pub garden: bool,
+    pub life: bool,
 }
 
 use crate::gfx::Globals;
@@ -216,5 +217,6 @@ pub fn globals(cam: &Camera, look: &Look, time: f32, current: f32, drift: f32, w
         absorb: v4(look.absorb, look.glow),
         cam_right: v4(r, look.studio.reef as u8 as f32),
         cam_up: v4(u, look.studio.garden as u8 as f32),
+        deep: [look.studio.life as u8 as f32, 0.0, 0.0, 0.0],
     }
 }

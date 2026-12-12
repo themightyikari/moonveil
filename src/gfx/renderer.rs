@@ -60,6 +60,7 @@ pub struct Renderer {
     scenery_shadow_pl: wgpu::RenderPipeline,
     surface_pl: wgpu::RenderPipeline,
     snow_pl: wgpu::RenderPipeline,
+    jelly_pl: wgpu::RenderPipeline,
     bubble_pl: wgpu::RenderPipeline,
     bright_pl: wgpu::RenderPipeline,
     down_pl: wgpu::RenderPipeline,
@@ -281,6 +282,14 @@ impl Renderer {
                 alpha_to_coverage: false,
             },
         );
+        let jelly_mod = shader(device,"medusa",&[SH_COMMON, SH_SCENE, include_str!("shaders/medusa.wgsl")]);
+        let jelly_pl = pipeline(device, PipeDesc {
+            label: "medusa", layout: &scene_layout, module: &jelly_mod,
+            vs: "vs_jelly", fs: Some("fs_jelly"), buffers: &[],
+            targets: &[color_target(HDR_FORMAT, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
+            depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
+            samples: SAMPLES, alpha_to_coverage: false,
+        });
         let seed_attrs = wgpu::vertex_attr_array![0 => Float32x4];
         let snow_pl = pipeline(
             device,
@@ -396,6 +405,7 @@ impl Renderer {
             scenery_shadow_pl,
             surface_pl,
             snow_pl,
+            jelly_pl,
             bubble_pl,
             bright_pl,
             down_pl,
@@ -549,6 +559,12 @@ impl Renderer {
             pass.set_vertex_buffer(0, self.surface_vb.slice(..));
             pass.draw(0..6, 0..1);
 
+            if frame.globals.deep[0] > 0.0 {
+                // Quads in medusa.wgsl: threads, oral arms, gonads, bell.
+                const CELLS: u32 = 24 * 40 + 4 * 48 * 6 + 4 * 44 + 112 * 22;
+                pass.set_pipeline(&self.jelly_pl);
+                pass.draw(0..6 * CELLS, 0..4);
+            }
             pass.set_pipeline(&self.snow_pl);
             pass.set_vertex_buffer(0, self.snow_vb.slice(..));
             pass.draw(0..6, 0..SNOW_COUNT);

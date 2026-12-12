@@ -18,6 +18,7 @@ pub enum TrayCmd {
     Reef,
     Glow,
     Garden,
+    Life,
     ToggleWallpaper,
     Fullscreen,
     Labels,
@@ -36,6 +37,7 @@ pub enum TrayCmd {
 }
 
 /// Menüdeki onay işaretleri için uygulamanın durumu.
+pub const F_LIFE: u32 = 64;
 pub const F_GLOW: u32 = 16;
 pub const F_GARDEN: u32 = 32;
 pub const F_REEF_SHIFT: u32 = 20;
@@ -93,6 +95,7 @@ unsafe fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> HMENU {
     let reef = crate::scene::Reef::ALL[((flags >> F_REEF_SHIFT) % 3) as usize];
     AppendMenuW(menu, MF_STRING, 10, wide(&format!("Next reef  ·  {}\tR", reef.name())).as_ptr());
     AppendMenuW(menu, MF_STRING | check(F_GARDEN), 11, wide("Coral garden\tC").as_ptr());
+    AppendMenuW(menu, MF_STRING | check(F_LIFE), 14, wide("Jellies && lanternfish\tJ").as_ptr());
     AppendMenuW(menu, MF_STRING | check(F_GLOW), 13, wide("Bioluminescence\tB").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(menu, MF_STRING | check(F_PANEL), 4, t(Msg::MenuPanel).as_ptr());
@@ -133,6 +136,7 @@ fn command_for(id: i32, screen_count: u32) -> Option<TrayCmd> {
         10 => Some(TrayCmd::Reef),
         11 => Some(TrayCmd::Garden),
         13 => Some(TrayCmd::Glow),
+        14 => Some(TrayCmd::Life),
         n if n >= LANG_ID as i32 && n <= (LANG_ID + lang::COUNT as u32) as i32 => Some(TrayCmd::Language((n - LANG_ID as i32) as u8)),
         n if screen_count >= 2 && n > SCREEN_ID as i32 && n <= (SCREEN_ID + screen_count + 1) as i32 => {
             let k = (n - SCREEN_ID as i32) as u32;
@@ -307,6 +311,7 @@ mod tests {
         assert_eq!(command_for(10, 1), Some(TrayCmd::Reef));
         assert_eq!(command_for(11, 1), Some(TrayCmd::Garden));
         assert_eq!(command_for(13, 1), Some(TrayCmd::Glow));
+        assert_eq!(command_for(14, 1), Some(TrayCmd::Life));
         assert_eq!(command_for(101, 2), Some(TrayCmd::Screen(1)));
         assert_eq!(command_for(102, 2), Some(TrayCmd::Screen(2)));
         assert_eq!(command_for(103, 2), Some(TrayCmd::Screen(Choice::All.code())));

@@ -195,9 +195,11 @@ fn apply_scales(sp: &Species, s: &mut Skin, u: f32, v: f32) {
     let jitter2 = (hit.id >> 16) as f32 / 65535.0;
     // Pullar renkten çok ışığın kırılmasıyla görünür: ton farkı azdır, ama her pul
     // ışığı biraz farklı yansıtır (parıltı).
-    let shade = 0.94 + 0.09 * hit.height + 0.02 * smoothstep(0.7, 0.95, hit.r);
+    let border = smoothstep(0.79,0.96,hit.r);
+    let shade = 0.94 + 0.19 * hit.height - 0.20*border;
+    s.tint(hex(0xc4e9f0),mask*0.042*hit.height*jitter);
     s.shade(lerp(1.0, shade * (0.93 + 0.14 * jitter), mask));
-    s.height += hit.height * mask;
+    s.height += (hit.height*1.24-0.3*border) * mask;
     s.silver *= lerp(1.0, 0.68 + 0.55 * jitter2, mask);
     s.rough *= lerp(1.0, 0.82 + 0.36 * jitter, mask);
 }
@@ -354,7 +356,7 @@ fn clown_body(u: f32, ys: f32, n: f32, n_hi: f32) -> Skin {
     let mut s = Skin::new(mul3(c, 0.92 + 0.16 * n));
     let white = hex(0xf6f2ea);
     let black = hex(0x0c0c0e);
-    let wob = (n_hi - 0.5) * 0.012;
+    let wob = (n_hi - 0.5) * 0.028 + (n-0.5)*0.043;
     let bell = |k: f32| (-(ys / k).powi(2)).exp();
     let bands = [
         (0.205 + 0.03 * (1.0 - ys * ys), 0.04 + 0.012 * (1.0 - ys * ys)),
@@ -367,6 +369,7 @@ fn clown_body(u: f32, ys: f32, n: f32, n_hi: f32) -> Skin {
         let bmask = saturate(1.0 - smoothstep(hw + 0.011, hw + 0.019, d) - wmask);
         s.tint(black, bmask);
         s.tint(white, wmask);
+        s.shade(1.0 - bmask * 0.18);
     }
     s.silver = 0.06;
     s.rough = 0.4;
@@ -458,15 +461,17 @@ fn grouper_body(u: f32, v: f32, ys: f32, seed: u32) -> Skin {
     s.shade(1.0 - 0.25 * smoothstep(0.6, 0.8, fr));
     // Coral hind: irregular sapphire ocelli with dark margins. Jitter the
     // centre within each cell, preserving an unbroken rim at cell edges.
-    let x = u*18.0 + 0.36*(v*10.0).sin();
-    let y = v*10.0 + 0.22*(u*16.0).sin();
+    let x = u*23.0 + 0.64*(v*10.0).sin()+0.24*(u*31.0+v*17.0).sin();
+    let y = v*13.0 + 0.46*(u*16.0).sin()+0.26*(u*41.0+v*8.0).cos();
     let (i,j) = (x.floor() as i32,y.floor() as i32);
     let dx = x.fract()-0.26-hash2(i,j,seed+91)*0.48;
     let dy = y.fract()-0.26-hash2(i,j,seed+93)*0.48;
-    let r = (dx*dx + dy*dy).sqrt() / (0.105+0.105*hash2(i,j,seed+95));
+    let r = (dx*dx + dy*dy).sqrt() / (0.07+0.16*hash2(i,j,seed+95));
     let mask = smoothstep(0.02,0.12,u) * smoothstep(0.98,0.79,ys.abs());
     s.tint(hex(0x290e35), (1.0-smoothstep(0.94,1.24,r))*mask);
-    s.tint(hex(0x38dfff), (1.0-smoothstep(0.55,0.88,r))*mask);
+    let spot = mix3(hex(0x1588d3),hex(0x62e2ed),hash2(i,j,seed+81));
+    s.tint(spot,(1.0-smoothstep(0.50,0.91,r))*mask);
+    s.shade(0.76+0.36*m+0.14*(fr-0.5));
     // Kalın koyu dudaklar.
     s.tint(dark, smoothstep(0.03, 0.0, u) * 0.6);
     s.silver = 0.05;
@@ -633,7 +638,7 @@ fn fin_style(id: SpeciesId, tile: u32) -> FinStyle {
         (Bonito, TILE_FINLET) => solid(0x4d4a2a, 0x2a2c1c),
         (Bonito, TILE_PECTORAL) | (Bonito, TILE_PELVIC) => solid(0x26333e, 0x141c24),
         (Bonito, _) => edge(style(0x22303b, 0x1a252e, 16.0, 0.82, 0.97), 0x0e151b, 0.12),
-        (Grouper, _) => edge(style(0xc83826, 0x8b2233, 18.0, 0.88, 0.98), 0xffae41, 0.14),
+        (Grouper, _) => edge(style(0xc83826, 0x8b2233, 18.0, 0.88, 0.98), 0xd4a25b, 0.043),
         (Shark, TILE_DORSAL) => edge(solid(0x6a6763, 0xb5b0a6), 0x0d0d0f, 0.3),
         (Shark, TILE_CAUDAL) => edge(solid(0x6a6763, 0x77726b), 0x0d0d0f, 0.2),
         (Shark, TILE_PECTORAL) => edge(solid(0x6a6763, 0x716d67), 0x0d0d0f, 0.22),
@@ -681,8 +686,13 @@ fn fin_skin(sp: &Species, tile: u32, a: f32, b: f32, seed: u32) -> Skin {
         };
         let split = smoothstep(0.5, 0.72, b);
         let r = lerp(ridge(st.rays), ridge(st.rays * 2.0), split);
-        s.shade(1.0 - 0.3 * r);
-        s.alpha = lerp(st.alpha_membrane, st.alpha_ray, r);
+        s.shade(0.98 - 0.53 * r + 0.17*n);
+        if sp.id==SpeciesId::Grouper {
+            let m = fbm2(a*24.0+tile as f32,b*8.0,3,seed+211);
+            s.tint(hex(0x23213a), smoothstep(0.58,0.77,m)*0.81);
+            s.tint(hex(0x4cbfe5), smoothstep(0.71,0.82,m)*0.85);
+        }
+        s.alpha = lerp(st.alpha_membrane*(1.0-0.31*b), st.alpha_ray, r);
         // Zarın ucu incelir.
         s.alpha *= 1.0 - 0.35 * smoothstep(0.85, 1.0, b) * (1.0 - r);
         s.height = r;

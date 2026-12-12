@@ -24,7 +24,7 @@ fn vs_bubble(in: BIn) -> BOut {
     let c = corners[in.vi];
     let t = G.cam_pos.w;
     // Yükselen baloncuk hafifçe yassılaşıp titrer.
-    let wob = 0.07 * sin(t * 7.0 + in.par.z) * (1.0 - in.par.w);
+    let wob = 0.07 * sin(t * 7.0 + in.par.z) * (1.0 - saturate(in.par.w));
     let sx = 1.0 + wob;
     let sy = 1.0 - wob;
     let wp = in.pos_r.xyz + (G.cam_right.xyz * c.x * sx + G.cam_up.xyz * c.y * sy) * in.pos_r.w;
@@ -52,13 +52,27 @@ fn fs_bubble(in: BOut) -> @location(0) vec4<f32> {
     let amb = ambient_light(n, in.wpos);
     let edge = 1.0 - smoothstep(0.93, 1.0, d);
 
+    if (in.par.w > 1.5) {
+        let ring = 0.82 + 0.024*sin(atan2(in.uv.y,in.uv.x)*5.0+4.0*in.par.z);
+        let pulse = exp(-930.0*(d-ring)*(d-ring))+0.34*exp(-270.0*(d-0.6)*(d-0.6));
+        let a = pulse*in.par.y*0.69;
+        return vec4<f32>(vec3<f32>(0.35,0.91,1.0)*a,a);
+    }
     if (in.par.w > 0.5) {
-        // Yem tanesi: mat, kahverengi bir küre.
-        let base = vec3<f32>(0.52, 0.27, 0.09);
-        let lit = base * (sun * saturate(dot(n, l) * 0.6 + 0.4) + amb * 1.5);
-        let col = apply_fog(lit, in.wpos);
-        let a = edge * in.par.y;
-        return vec4<f32>(col * a, a);
+        // Uneven, curled flakes roll in the current and flash at grazing angles.
+        let seed = in.par.z;
+        let phi = seed + G.cam_pos.w*(0.86+0.33*sin(seed));
+        let axis = vec2<f32>(cos(phi),sin(phi));
+        let roll = 0.32+0.49*abs(sin(phi*1.86+seed));
+        let q = vec2<f32>(dot(axis,in.uv),dot(vec2<f32>(-axis.y,axis.x),in.uv)/roll);
+        let angle = atan2(q.y,q.x);
+        let radius = 0.77+0.11*cos(3.0*angle+seed)+0.065*sin(5.0*angle+seed*2.0);
+        let sd = length(q)-radius;
+        let fold = smoothstep(-0.08,0.08,q.y+0.18*sin(q.x*4.0+seed));
+        let pigment = mix(vec3<f32>(1.0,0.21,0.045),vec3<f32>(1.0,0.72,0.16),0.5+0.5*cos(seed*3.0));
+        let lit = pigment*(vec3<f32>(0.51+0.42*fold)+0.34*sun+amb) + vec3<f32>(0.5,0.32,0.09)*smoothstep(-0.24,-0.02,sd);
+        let a = (1.0-smoothstep(-0.16,0.05,sd))*in.par.y;
+        return vec4<f32>(mix(lit,apply_fog(lit,in.wpos),0.47)*a,a);
     }
 
     // Hava kabarcığı: ortası saydam, kenarı çevreyi yansıtan parlak bir halka.

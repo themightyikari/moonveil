@@ -192,17 +192,42 @@ fn station_u(i: usize, ns: usize) -> f32 {
     lerp(t, t * t * (3.0 - 2.0 * t), 0.55)
 }
 
+// Operculum, cheek, jaw and orbital relief. The two halves share
+// the same profile so the silhouette stays symmetric through a turn.
+fn contour(sp:&Species,u:f32,theta:f32)->Vec3 {
+    let mut p = ring_point(&sp.body,u,theta);
+    let y=theta.cos();
+    if sp.gill_u > 0.0 && sp.id != SpeciesId::Shark {
+        let g = sp.gill_u - 0.055*(y-0.05).powi(2);
+        let cheek = (-((u-g+0.034)/0.048).powi(2)).exp();
+        let groove = (-((u-g-0.006)/0.010).powi(2)).exp();
+        let throat = (-((y+0.16)/0.69).powi(4)).exp();
+        p.z *= 1.0+(0.11*cheek-0.052*groove)*throat;
+        let jaw = if sp.id==SpeciesId::Grouper {0.115} else {0.056};
+        let lip = (-((u/jaw)*1.48).powi(2)).exp();
+        let crease = (-((y+0.19+u*3.0)/0.15).powi(2)).exp();
+        p.x += lip*(0.009-(0.011*crease+0.005*y)*(u/0.009).min(1.0));
+        p.z *= 1.0+lip*(0.30-0.22*crease);
+        p.y *= 1.0+0.16*lip;
+    }
+    p
+}
+
 fn body(sp: &Species, out: &mut Builder) {
     let bs = &sp.body;
-    let ns = bs.stations as usize;
-    let nr = bs.ring as usize;
+    let detailed = sp.id != SpeciesId::Sardine;
+    let ns = if detailed { 86 } else { bs.stations as usize };
+    let nr = if detailed { 36 } else { bs.ring as usize };
     let base = out.verts.len() as u32;
     for i in 0..ns {
         let u = station_u(i, ns);
         for j in 0..nr {
             let theta = TAU * j as f32 / nr as f32;
-            let p = ring_point(bs, u, theta);
-            let n = ring_normal(bs, u, theta);
+            let p = contour(sp,u,theta);
+            let e=0.001;
+            let along = contour(sp,(u+e).min(1.0),theta)-contour(sp,(u-e).max(0.0),theta);
+            let around = contour(sp,u,theta+e)-contour(sp,u,theta-e);
+            let n = along.cross(around).try_normalize().unwrap_or(Vec3::X);
             let v = if j <= nr / 2 { 2.0 * j as f32 / nr as f32 } else { 2.0 * (nr - j) as f32 / nr as f32 };
             out.push(p, n, body_uv(u, v), PART_BODY, 0.0, [u, v, 0.0]);
         }
@@ -235,7 +260,9 @@ fn median_fin(sp: &Species, f: &MedianFin, out: &mut Builder) {
         let u = lerp(f.u0, f.u1, a);
         let edge = if f.ventral { -bs.ventral.eval(u) } else { bs.dorsal.eval(u) };
         let embed = 0.014;
-        let h = f.height.eval(a).max(0.0);
+        let spiny = f.tile == TILE_DORSAL && matches!(sp.id,SpeciesId::Grouper|SpeciesId::Clown|SpeciesId::Bream|SpeciesId::BlueTang|SpeciesId::YellowTang);
+        let ray = (a*TAU*if sp.id==SpeciesId::Grouper {15.0} else {12.0}).cos();
+        let h = f.height.eval(a).max(0.0) * if spiny {1.0+(0.115-0.095*a)*ray} else {1.0};
         let rake0 = lerp(f.rake.0, f.rake.1, a).to_radians();
         let curl = f.curl.to_radians();
         let dir_at = |t: f32| {
@@ -250,10 +277,12 @@ fn median_fin(sp: &Species, f: &MedianFin, out: &mut Builder) {
                 let mid = (ib as f32 - 0.5) / f.nb as f32;
                 p += dir_at(mid) * ((h + embed) / f.nb as f32);
             }
-            out.push(p, Vec3::Z, tile_uv(f.tile, a, bb), f.part, bb, [a, bb, 0.0]);
+            let cup=if spiny {0.004*ray+0.008*(a*PI).sin()} else {0.002*(a*TAU).sin()};
+            out.push(p+Vec3::Z*cup*bb*bb, Vec3::Z, tile_uv(f.tile, a, bb), f.part, bb, [a, bb, 0.0]);
         }
     }
     out.grid(base, f.na, f.nb);
+    out.grid_normals(base, f.na, f.nb);
 }
 
 fn caudal_fin(sp: &Species, f: &CaudalFin, out: &mut Builder) {
@@ -266,7 +295,8 @@ fn caudal_fin(sp: &Species, f: &CaudalFin, out: &mut Builder) {
     for ia in 0..=f.na {
         let a = ia as f32 / f.na as f32;
         let ang0 = lerp(f.spread.0, -f.spread.1, a).to_radians();
-        let len = f.len.eval(a).max(0.0) + embed;
+        let scallop = if f.horizontal || sp.id == SpeciesId::Shark {0.0} else {0.0035*(a*TAU*14.0).cos()};
+        let len = f.len.eval(a).max(0.0) + embed + scallop;
         // Loblar uca doğru hafifçe geriye kıvrılır.
         let dir_at = |t: f32| {
             let ang = ang0 * (1.0 - 0.28 * t);
@@ -288,16 +318,18 @@ fn caudal_fin(sp: &Species, f: &CaudalFin, out: &mut Builder) {
                 p += dir_at(mid) * (len / f.nb as f32);
             }
             let n = if f.horizontal { Vec3::Y } else { Vec3::Z };
-            out.push(p, n, tile_uv(TILE_CAUDAL, a, bb), PART_CAUDAL, bb, [a, bb, 0.0]);
+            let bow = 0.014*(a*PI).sin()*(bb*PI).sin() + 0.004*(a*TAU*7.0).sin()*bb;
+            out.push(p+n*bow, n, tile_uv(TILE_CAUDAL, a, bb), PART_CAUDAL, bb, [a, bb, 0.0]);
         }
     }
     out.grid(base, f.na, f.nb);
+    out.grid_normals(base, f.na, f.nb);
 }
 
 fn paired_fin(sp: &Species, f: &PairedFin, side: f32, out: &mut Builder) {
     let bs = &sp.body;
     let theta = f.theta.to_radians();
-    let mut h = ring_point(bs, f.u, theta);
+    let mut h = contour(sp, f.u, theta);
     let mut n = ring_normal(bs, f.u, theta);
     h.z *= side;
     n.z *= side;
@@ -317,11 +349,13 @@ fn paired_fin(sp: &Species, f: &PairedFin, side: f32, out: &mut Builder) {
         let len = f.len.eval(a).max(0.0);
         for ib in 0..=f.nb {
             let bb = ib as f32 / f.nb as f32;
-            let p = hinge + dir * (len * bb);
+            let camber = side*len*bb*(0.15*(PI*a).sin()*(1.0-bb)+0.037*(TAU*a).sin()*bb);
+            let p = hinge + dir * (len * bb) + nrm*camber;
             out.push(p, nrm, tile_uv(f.tile, a, bb), f.part, bb, hinge.to_array());
         }
     }
     out.grid(base, f.na, f.nb);
+    out.grid_normals(base, f.na, f.nb);
 }
 
 fn eyes(sp: &Species, out: &mut Builder) -> [f32; 4] {
@@ -330,14 +364,15 @@ fn eyes(sp: &Species, out: &mut Builder) -> [f32; 4] {
     let theta = theta_for_height(bs, e.u, e.y);
     let hh = (bs.dorsal.eval(e.u) + bs.ventral.eval(e.u)) * 0.5;
     for side in [1.0f32, -1.0] {
-        eye_cap(out, bs, e, theta, side);
+        eye_cap(out, sp, e, theta, side);
     }
     let dv = e.r / (PI * (hh * theta.sin()).max(0.01));
     [e.u, theta / PI, e.r, dv]
 }
 
-fn eye_cap(out: &mut Builder, bs: &BodySpec, e: EyeSpec, theta: f32, side: f32) {
-    let mut p = ring_point(bs, e.u, theta);
+fn eye_cap(out: &mut Builder, sp: &Species, e: EyeSpec, theta: f32, side: f32) {
+    let bs = &sp.body;
+    let mut p = contour(sp, e.u, theta);
     let mut n = ring_normal(bs, e.u, theta);
     p.z *= side;
     n.z *= side;
