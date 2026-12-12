@@ -493,6 +493,11 @@ impl Renderer {
         let k = scale.clamp(0.3, 1.0);
         let w = (((self.out.0 as f32 * k).round() as u32) & !1).max(8);
         let h = (((self.out.1 as f32 * k).round() as u32) & !1).max(8);
+        self.resize_scene(gpu,self.out,(w,h));
+    }
+
+    pub fn resize_scene(&mut self,gpu:&Gpu,out:(u32,u32),(w,h):(u32,u32)){
+        self.out=out;
         if (w, h) != (self.targets.w, self.targets.h) {
             self.targets = Self::make_targets(&gpu.device, w, h, &self.post_bgl, &self.bloom_bgl, &self.samp_clamp);
         }
@@ -641,13 +646,15 @@ impl Renderer {
         enc
     }
 
-    pub fn composite(&self,gpu:&Gpu,input:&wgpu::Texture,output:&wgpu::Texture,clean:&wgpu::Texture){
-        let b=gpu.device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("Reconstruction"),layout:&self.bloom_bgl,
-          entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&view(input))},wgpu::BindGroupEntry{binding:1,resource:wgpu::BindingResource::Sampler(&self.samp_clamp)}]});
+    pub fn composite_input(&self,gpu:&Gpu,input:&wgpu::Texture)->wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("Reconstruction"),layout:&self.bloom_bgl,
+          entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&view(input))},wgpu::BindGroupEntry{binding:1,resource:wgpu::BindingResource::Sampler(&self.samp_clamp)}]})
+    }
+    pub fn composite(&self,gpu:&Gpu,b:&wgpu::BindGroup,output:&wgpu::Texture,clean:&wgpu::Texture){
         let mut enc=gpu.device.create_command_encoder(&Default::default());
         let dest=view(output);
         let mut pass=fullscreen_pass(&mut enc,"HUD",&dest,true);
-        pass.set_pipeline(&self.display);pass.set_bind_group(0,&b,&[]);pass.draw(0..3,0..1);
+        pass.set_pipeline(&self.display);pass.set_bind_group(0,b,&[]);pass.draw(0..3,0..1);
         drop(pass);
         enc.copy_texture_to_texture(output.as_image_copy(),clean.as_image_copy(),output.size());
         let mut pass=fullscreen_pass(&mut enc,"Dock",&dest,false);

@@ -1,7 +1,8 @@
 //! Native aquarium controls. Values are integral percentages unless labeled.
 use crate::gfx::ui::{rgba, Painter};
+use crate::sys::tray::TrayCmd;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Tune(pub [u32; 18]);
+pub struct Tune(pub [u32; 24]);
 pub const FISH: usize = 0;
 pub const DENSITY: usize = 1;
 pub const SPEED: usize = 2;
@@ -20,7 +21,14 @@ pub const TONE: usize = 14;
 pub const HAZE: usize = 15;
 pub const GLOW: usize = 16;
 pub const ALERTS: usize = 17;
-pub const FIELDS: [(&str, u32, u32, u32); 18] = [
+pub const PASSES: usize = 18;
+pub const ENABLE: usize = 19;
+pub const STAGE: usize = 20;
+pub const OUTPUT: usize = 21;
+pub const RENDER: usize = 22;
+pub const DYNAMIC: usize = 23;
+const HEIGHTS: [u32; 9] = [0, 360, 480, 540, 720, 900, 1080, 1440, 2160];
+pub const FIELDS: [(&str, u32, u32, u32); 24] = [
     ("Fish scale", 20, 125, 1),
     ("Visible fish", 10, 100, 5),
     ("Swim speed", 30, 140, 5),
@@ -33,16 +41,24 @@ pub const FIELDS: [(&str, u32, u32, u32); 18] = [
     ("Render scale", 50, 100, 5),
     ("Base FPS cap", 20, 120, 5),
     ("NVIDIA Frame Gen", 1, 4, 1),
-    ("DLSS 5 strength", 0, 100, 5),
+    ("Strength", 5, 100, 5),
     ("Structure", 0, 100, 5),
     ("Tone", 0, 100, 5),
     ("Water haze", 30, 220, 5),
     ("Reef glow", 0, 180, 5),
     ("Activity alerts", 0, 5, 1),
+    ("Passes", 1, 4, 1),
+    ("DLSS 5", 0, 1, 1),
+    ("Stage", 1, 2, 1),
+    ("Upscale to", 0, 8, 1),
+    ("Render at", 0, 8, 1),
+    ("Dynamic FG", 0, 1, 1),
 ];
 impl Default for Tune {
     fn default() -> Self {
-        Self([54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0])
+        Self([
+            54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0, 1, 1, 1, 0, 0, 0,
+        ])
     }
 }
 impl Tune {
@@ -50,7 +66,7 @@ impl Tune {
         match tab {
             1 => &[FISH, DENSITY, SPEED, JELLY, FLAGS, ALERTS],
             2 => &[LIGHT, BLOOM, RAYS, SHARP, HAZE, GLOW],
-            _ => &[SCALE, CAP, FG, NR, STRUCTURE, TONE],
+            _ => &[SCALE, CAP, FG, NR, STRUCTURE, TONE, PASSES, ENABLE, STAGE, OUTPUT, RENDER, DYNAMIC],
         }
     }
     pub fn preset(&mut self, tab: usize, choice: usize) {
@@ -60,7 +76,7 @@ impl Tune {
             (1, 2) => &[70, 100, 95, 95, 80, 3],
             (2, 0) => &[96, 65, 70, 18, 65, 70],
             (2, 2) => &[112, 155, 165, 30, 135, 130],
-            (3, 0) => &[70, 25, 1, 0, 60, 35],
+            (3, 0) => &[70, 25, 1, 35, 60, 35, 1, 0],
             (3, 2) => &[100, 60, 3, 50, 75, 40],
             _ => &[],
         };
@@ -76,7 +92,11 @@ impl Tune {
         for (i, x) in s.split(',').take(FIELDS.len()).enumerate() {
             if let Ok(n) = x.parse::<u32>() {
                 let (_, a, b, _) = FIELDS[i];
-                t.0[i] = n.clamp(a, b)
+                if i == NR && n == 0 {
+                    t.0[ENABLE] = 0;
+                } else {
+                    t.0[i] = n.clamp(a, b);
+                }
             }
         }
         t
@@ -84,13 +104,112 @@ impl Tune {
     pub fn save(self) -> String {
         self.0.map(|x| x.to_string()).join(",")
     }
-    pub fn neural(self) -> [u32; 3] {
-        [self.0[NR], self.0[STRUCTURE], self.0[TONE]]
+    pub fn neural(self) -> [u32; 7] {
+        [ENABLE, NR, STRUCTURE, TONE, PASSES, STAGE, DYNAMIC].map(|i| self.0[i])
+    }
+    // Fixed heights follow the actual aspect ratio. Limit supersampling on ultra-wide windows.
+    pub fn target(self, window: (u32, u32), rtx: bool) -> (u32, u32) {
+        let (w, h) = (window.0.max(8), window.1.max(8));
+        if !rtx || self.0[OUTPUT] == 0 {
+            return (w, h);
+        }
+        let height = HEIGHTS[self.0[OUTPUT] as usize];
+        let k = (height as f64 / h as f64).min(4096. / w as f64);
+        let even = |n: u32| ((n as f64 * k).round() as u32 & !1).max(8);
+        (even(w), even(h))
+    }
+    pub fn post(self) -> bool {
+        self.0[STAGE] == 2 && self.0[ENABLE] != 0
+    }
+    fn requested_fraction(self, target: (u32, u32)) -> f32 {
+        if self.0[RENDER] == 0 {
+            self.factor(SCALE)
+        } else {
+            (HEIGHTS[self.0[RENDER] as usize] as f32 / target.1.max(1) as f32).clamp(0.5, 1.)
+        }
+    }
+    // This provider accepts post-SR at Quality or below, plus full-size DLAA.
+    // In between it accepts the option but never evaluates a frame.
+    pub fn fraction(self, target: (u32, u32)) -> f32 {
+        let requested = self.requested_fraction(target);
+        if self.post() && requested < 1. {
+            requested.min(2. / 3.)
+        } else {
+            requested
+        }
+    }
+    pub fn scene(self, target: (u32, u32)) -> (u32, u32) {
+        let k = self.fraction(target);
+        let scaled = |n: u32| {
+            let x = (n as f32 * k).round() as u32;
+            let x = if self.post() && k < 1. { x.min(n * 2 / 3) } else { x };
+            (x & !1).max(8)
+        };
+        (scaled(target.0), scaled(target.1))
+    }
+    fn step_render(&mut self, target: (u32, u32), up: bool) {
+        let now = self.scene(target).1;
+        let choices = HEIGHTS
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| **h * 2 >= target.1 && **h < target.1 && (!self.post() || **h * 3 <= target.1 * 2));
+        let next = if up {
+            choices.filter(|(_, h)| **h > now).next()
+        } else {
+            choices.filter(|(_, h)| **h < now).next_back()
+        };
+        if let Some((index, _)) = next {
+            self.0[RENDER] = index as u32;
+        } else {
+            self.0[RENDER] = 0;
+            self.0[SCALE] = if up { 100 } else { 50 };
+        }
+    }
+}
+/// Raw start-to-start intervals. Excludes startup and sleep, includes runtime stalls.
+#[derive(Default)]
+pub struct FrameTimes {
+    samples: std::collections::VecDeque<f32>,
+    scratch: Vec<f32>,
+}
+impl FrameTimes {
+    pub fn clear(&mut self) {
+        self.samples.clear();
+    }
+    pub fn push(&mut self, dt: f32) {
+        if self.samples.len() == 1800 {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(dt);
+    }
+    pub fn lows(&mut self) -> (f32, f32) {
+        self.scratch.clear();
+        self.scratch.extend(self.samples.iter().copied());
+        self.scratch.sort_unstable_by(|a, b| b.total_cmp(a));
+        let low = |den: usize| {
+            let n = self.scratch.len() / den;
+            if n == 0 {
+                0.
+            } else {
+                n as f32 / self.scratch[..n].iter().sum::<f32>()
+            }
+        };
+        (low(100), low(1000))
     }
 }
 #[derive(Default)]
 pub struct Dock {
     pub tab: usize,
+    pub page: usize,
+    pub window: (u32, u32),
+    pub launcher: bool,
+    pub wallpaper_rtx: bool,
+    pub action: Option<TrayCmd>,
+    pub lows: (f32, f32),
+    pub automatic: bool,
+    pub nr_size: (u32, u32),
+    pub live_passes: u32,
+    pub live_stage: u32,
     pub tune: Tune,
     pub drag: Option<usize>,
     pub fps: f32,
@@ -126,7 +245,72 @@ impl Dock {
                     self.tune.preset(self.tab, id - 30);
                     self.dirty = true;
                 }
-                0..=17 => {
+                40..=42 => {
+                    self.page = id - 40;
+                    self.clear();
+                }
+                43 => {
+                    self.tune.0[ENABLE] ^= 1;
+                    self.dirty = true;
+                }
+                44..=45 => {
+                    self.tune.0[STAGE] = (id - 43) as u32;
+                    self.dirty = true;
+                }
+                46..=47 => {
+                    let mut display = self.tune;
+                    if !self.rtx {
+                        display.0[ENABLE] = 0;
+                    }
+                    display.step_render(self.tune.target(self.window, self.rtx), id == 47);
+                    self.tune.0[SCALE] = display.0[SCALE];
+                    self.tune.0[RENDER] = display.0[RENDER];
+                    self.dirty = true;
+                }
+                48..=49 => {
+                    let idx = self.tune.0[OUTPUT];
+                    self.tune.0[OUTPUT] = if id == 49 {
+                        if idx == 0 {
+                            3
+                        } else if idx == 8 {
+                            0
+                        } else {
+                            idx + 1
+                        }
+                    } else if idx == 0 {
+                        8
+                    } else if idx <= 3 {
+                        0
+                    } else {
+                        idx - 1
+                    };
+                    self.dirty = true;
+                }
+                50 => {
+                    self.tune.0[DYNAMIC] ^= 1;
+                    self.dirty = true;
+                }
+                53 => {
+                    self.tune.0[OUTPUT] = 0;
+                    self.dirty = true;
+                }
+                51 => self.action = Some(TrayCmd::Panel),
+                52 => self.action = Some(TrayCmd::ToggleWallpaper),
+                60..=67 => {
+                    self.action = Some(
+                        [
+                            TrayCmd::Reef,
+                            TrayCmd::TimeOfDay,
+                            TrayCmd::Life,
+                            TrayCmd::Glow,
+                            TrayCmd::Garden,
+                            TrayCmd::Labels,
+                            TrayCmd::Panel,
+                            TrayCmd::ToggleWallpaper,
+                        ][id - 60],
+                    )
+                }
+                0..=18 => {
                     self.drag = Some(id);
                     self.slide(at.0)
                 }
@@ -139,11 +323,21 @@ impl Dock {
             let (_, lo, hi, step) = FIELDS[i];
             let f = ((x - self.track.0) / self.track.1.max(1.)).clamp(0., 1.);
             let value = lo + ((hi - lo) as f32 * f / step as f32).round() as u32 * step;
-            self.tune.0[i] = value.min(hi);
+            if i == SCALE {
+                self.tune.0[RENDER] = 0;
+            }
+            self.tune.0[i] = if i == SCALE && self.rtx && self.tune.post() {
+                [50, 55, 60, 65, 67, 100][(f * 5.).round() as usize]
+            } else {
+                value.min(hi)
+            };
             self.dirty = true;
         }
     }
-    fn button(&mut self, p: &mut Painter, r: [f32; 4], s: f32, label: &str, id: usize, active: bool, mouse: Option<(f32, f32)>) {
+    pub fn hit(&mut self, r: [f32; 4], id: usize) {
+        self.hits.push((r, id))
+    }
+    pub fn button(&mut self, p: &mut Painter, r: [f32; 4], s: f32, label: &str, id: usize, active: bool, mouse: Option<(f32, f32)>) {
         let hover = mouse.is_some_and(|at| inside(r, at));
         let [x, y, w, h] = r;
         p.rect(
@@ -175,6 +369,39 @@ impl Dock {
         );
         self.hits.push((r, id));
     }
+    fn toggle(&mut self, p: &mut Painter, r: [f32; 4], s: f32, label: &str, id: usize, on: bool, mouse: Option<(f32, f32)>) {
+        let [x, y, w, h] = r;
+        let c = rgba(if on { 0x74efdb } else { 0xadbed1 }, 1.);
+        p.rect(
+            x,
+            y,
+            w,
+            h,
+            6. * s,
+            rgba(if mouse.is_some_and(|a| inside(r, a)) { 0x284c60 } else { 0x172f47 }, 1.),
+        );
+        p.rect(x + 7. * s, y + 6. * s, 14. * s, 14. * s, 3. * s, c);
+        if on {
+            for i in 0..=9 {
+                let dy = if i < 4 { i } else { 6 - i };
+                p.rect(
+                    x + (9 + i) as f32 * s,
+                    y + (12 + dy) as f32 * s,
+                    2. * s,
+                    2.2 * s,
+                    s,
+                    rgba(0x0c2036, 1.),
+                );
+            }
+        } else {
+            p.rect(x + 8.5 * s, y + 7.5 * s, 11. * s, 11. * s, 2. * s, rgba(0x172f47, 1.));
+        }
+        p.text(x + 29. * s, y + 4. * s, 12. * s, true, c, label);
+        let state = if on { "On" } else { "Off" };
+        let tw = p.measure(12. * s, true, state);
+        p.text(x + w - tw - 9. * s, y + 4. * s, 12. * s, true, c, state);
+        self.hit(r, id);
+    }
     pub fn tabs(&mut self, p: &mut Painter, r: [f32; 4], s: f32, mouse: Option<(f32, f32)>) {
         let w = (r[2] - 34. * s) / 4.;
         for (i, label) in ["Tank", "Fish", "Light", "GPU"].iter().enumerate() {
@@ -198,7 +425,7 @@ impl Dock {
         let white = rgba(0xebf6ff, 1.);
         let teal = rgba(0x74efdb, 1.);
         let dim = rgba(0xa8c5db, 1.);
-        p.text(l, y + 11. * s, 13. * s, true, rgba(0xbfb7ff, 1.), &reef.to_uppercase());
+        self.button(p, [l, y + 8. * s, 103. * s, 24. * s], s, &format!("{}  −", reef), 51, false, mouse);
         let fps = if self.fps > 0. {
             if self.actual > 1 && self.measured > 0. {
                 format!("{:.0} base  ·  {:.0} FPS", self.fps, self.measured)
@@ -214,16 +441,173 @@ impl Dock {
         p.text(l + width - tw, y + 12. * s, 12. * s, true, teal, &fps);
         self.tabs(p, [x, y + 39. * s, w, 0.], s, mouse);
         let mut cy = y + 76. * s;
-        let ids = Tune::indices(self.tab);
+        let target = self.tune.target(self.window, self.rtx);
+        let mut display = self.tune;
+        if !self.rtx {
+            display.0[ENABLE] = 0;
+        }
+        let scene = display.scene(target);
+        let mut ids = Tune::indices(self.tab);
+        let mut gap = 40.;
+        if self.tab == 3 {
+            let bw = (width - 8. * s) / 3.;
+            for (j, name) in ["Display", "DLSS 5", "Pacing"].iter().enumerate() {
+                self.button(
+                    p,
+                    [l + (bw + 4. * s) * j as f32, y + 71. * s, bw, 25. * s],
+                    s,
+                    name,
+                    40 + j,
+                    self.page == j,
+                    mouse,
+                );
+            }
+            cy = y + 105. * s;
+            if !self.rtx && self.page == 1 {
+                p.text(
+                    l,
+                    cy + 16. * s,
+                    13. * s,
+                    true,
+                    white,
+                    if self.wallpaper_rtx {
+                        "Wallpaper uses native graphics."
+                    } else {
+                        "Native graphics"
+                    },
+                );
+                if self.wallpaper_rtx {
+                    p.text(l, cy + 42. * s, 12. * s, false, dim, "Switch to a window for DLSS and FG.");
+                    self.button(p, [l, cy + 78. * s, width, 27. * s], s, "Open RTX window", 52, true, mouse);
+                } else {
+                    p.text(l, cy + 42. * s, 12. * s, false, dim, "Open Moonveil RTX for DLSS and FG.");
+                }
+                return;
+            }
+            match self.page {
+                1 => {
+                    self.toggle(p, [l, cy, width, 26. * s], s, "DLSS 5", 43, self.tune.0[ENABLE] == 1, mouse);
+                    let bw = (width - 6. * s) / 2.;
+                    for (j, label) in ["Pre-upscale", "Post-upscale"].iter().enumerate() {
+                        self.button(
+                            p,
+                            [l + (bw + 6. * s) * j as f32, cy + 32. * s, bw, 24. * s],
+                            s,
+                            label,
+                            44 + j,
+                            self.tune.0[STAGE] == 1 + j as u32,
+                            mouse,
+                        );
+                    }
+                    cy += 63. * s;
+                    ids = &[PASSES, NR, STRUCTURE, TONE];
+                    gap = 36.;
+                }
+                2 => {
+                    if self.rtx {
+                        self.toggle(
+                            p,
+                            [l, cy, width, 26. * s],
+                            s,
+                            "Dynamic FG  ·  60 FPS",
+                            50,
+                            self.tune.0[DYNAMIC] != 0,
+                            mouse,
+                        );
+                        cy += 37. * s;
+                    }
+                    ids = if !self.rtx || self.tune.0[DYNAMIC] != 0 {
+                        &[CAP]
+                    } else {
+                        &[CAP, FG]
+                    };
+                    let row = y + 238. * s;
+                    p.text(l, row, 12. * s, true, dim, "BASE FRAME LOWS");
+                    for (j, (label, v)) in [("1%", self.lows.0), ("0.1%", self.lows.1)].iter().enumerate() {
+                        let x = l + j as f32 * (width + 6. * s) * 0.5;
+                        p.rect(x, row + 23. * s, (width - 6. * s) * 0.5, 32. * s, 6. * s, rgba(0x162e46, 1.));
+                        p.text(x + 8. * s, row + 30. * s, 12. * s, false, dim, label);
+                        let rate = if *v > 0. { format!("{v:.1} fps") } else { "Sampling".into() };
+                        p.text(x + 46. * s, row + 30. * s, 11.5 * s, true, teal, &rate);
+                    }
+                    if self.rtx && self.tune.0[DYNAMIC] != 0 {
+                        p.text(
+                            l,
+                            y + 190. * s,
+                            12. * s,
+                            true,
+                            teal,
+                            if self.automatic {
+                                "Dynamic 60  ·  applied"
+                            } else {
+                                "Dynamic 60  ·  requested"
+                            },
+                        );
+                        p.text(l, y + 208. * s, 11.5 * s, false, dim, "Plugin adjusts the multiplier.");
+                    }
+                }
+                _ => {
+                    for (j, (label, (w, h))) in [("Render at", scene), ("Upscale to", target)].into_iter().enumerate() {
+                        p.text(l, cy + 5. * s, 12.5 * s, false, white, label);
+                        let tx = l + width - 154. * s;
+                        if j == 0 || self.rtx {
+                            for k in 0..2 {
+                                self.button(
+                                    p,
+                                    [tx + 128. * s * k as f32, cy, 26. * s, 26. * s],
+                                    s,
+                                    ["−", "+"][k],
+                                    46 + 2 * j + k,
+                                    false,
+                                    mouse,
+                                );
+                            }
+                        }
+                        let size = format!("{w} × {h}");
+                        let tw = p.measure(12. * s, true, &size);
+                        p.text(tx + 77. * s - tw * 0.5, cy + 5. * s, 12. * s, true, teal, &size);
+                        cy += 35. * s;
+                    }
+                    cy += 6. * s;
+                    ids = &[SCALE];
+                    let fit = if self.tune.0[OUTPUT] == 0 || !self.rtx {
+                        "Matches window".to_string()
+                    } else {
+                        format!("Fits {} × {} window", self.window.0, self.window.1)
+                    };
+                    p.text(l, y + 221. * s, 12. * s, false, dim, &fit);
+                    if self.rtx && self.tune.post() {
+                        p.text(l, y + 240. * s, 11.5 * s, false, teal, "Post-upscale uses 50–67% or 100%.");
+                    }
+                    if self.rtx {
+                        self.button(
+                            p,
+                            [l, y + 263. * s, width, 26. * s],
+                            s,
+                            "Match window size",
+                            53,
+                            self.tune.0[OUTPUT] == 0,
+                            mouse,
+                        );
+                    } else if self.wallpaper_rtx {
+                        self.button(p, [l, y + 263. * s, width, 26. * s], s, "Open RTX window", 52, true, mouse);
+                    }
+                }
+            }
+        }
         let mut hint = None;
         self.track = (l, width);
         for &i in ids {
             let (name, a, b, _) = FIELDS[i];
-            let val = self.tune.0[i];
+            let val = if i == SCALE {
+                (display.fraction(target) * 100.).round() as u32
+            } else {
+                self.tune.0[i]
+            };
             let disabled = (FG..=TONE).contains(&i) && !self.rtx;
             let text = if disabled {
                 "Unavailable".into()
-            } else if i == ALERTS {
+            } else if i == ALERTS || i == PASSES {
                 if val == 0 {
                     "Off".into()
                 } else {
@@ -243,7 +627,7 @@ impl Dock {
                 format!("{}%", val)
             };
             let hot = self.drag == Some(i);
-            let hit = [l - 7. * s, cy - 2. * s, width + 14. * s, 37. * s];
+            let hit = [l - 7. * s, cy - 2. * s, width + 14. * s, (gap - 3.) * s];
             let hover = mouse.is_some_and(|at| inside(hit, at));
             if hot || hover {
                 hint = Some(
@@ -260,12 +644,13 @@ impl Dock {
                         "Lower this to reduce GPU load.",
                         "Caps rendered frames before FG.",
                         "Extra frames need window focus.",
-                        "Set to zero to turn DLSS 5 off.",
+                        "The checkbox preserves your settings.",
                         "Adjusts neural detail and edges.",
                         "Adjusts neural lighting and color.",
                         "More haze softens distant fish.",
                         "Use B to switch glow on or off.",
                         "Limit messages as apps open or close.",
+                        "Extra passes cost more GPU time.",
                     ][i],
                 );
             }
@@ -279,7 +664,16 @@ impl Dock {
             p.text(l, cy, 12.5 * s, false, if disabled { dim } else { white }, name);
             let tw = p.measure(12.5 * s, true, &text);
             p.text(l + width - tw, cy, 12.5 * s, true, col, &text);
-            let k = width * (val - a) as f32 / (b - a) as f32;
+            let k = if i == SCALE && self.rtx && self.tune.post() {
+                width
+                    * match val {
+                        100 => 1.,
+                        67 => 0.8,
+                        _ => val.saturating_sub(50) as f32 / 25.,
+                    }
+            } else {
+                width * val.saturating_sub(a) as f32 / (b - a) as f32
+            };
             p.rect(l, cy + 23. * s, width, 4. * s, 2. * s, rgba(0x314b63, 1.));
             if !disabled {
                 if k > 0. {
@@ -289,8 +683,9 @@ impl Dock {
                 p.rect(l + k - rad, cy + 25. * s - rad, 2. * rad, 2. * rad, rad, col);
                 self.hits.push((hit, i))
             }
-            cy += 40. * s;
+            cy += gap * s;
         }
+        cy = y + 314. * s;
         let mut lines = match self.tab {
             1 => [
                 format!("{visible} of {total} program fish visible"),
@@ -308,7 +703,7 @@ impl Dock {
                     self.rendered.0,
                     self.rendered.1,
                     if self.sr {
-                        if self.rendered.0 > 0 && self.tune.0[SCALE] == 100 {
+                        if self.rendered.0.abs_diff(target.0) <= 1 && self.rendered.1.abs_diff(target.1) <= 1 {
                             "DLAA"
                         } else {
                             "DLSS SR"
@@ -324,14 +719,14 @@ impl Dock {
                         "DLSS 5 {}   ·   FG {}",
                         if self.nr_active {
                             "active"
-                        } else if self.tune.0[NR] == 0 {
+                        } else if self.tune.0[ENABLE] == 0 {
                             "off"
                         } else {
                             "idle"
                         },
                         if self.actual > 1 {
                             format!("{}× active", self.actual)
-                        } else if self.tune.0[FG] == 1 {
+                        } else if self.tune.0[FG] == 1 && self.tune.0[DYNAMIC] == 0 {
                             "off".into()
                         } else {
                             "idle".into()
@@ -340,9 +735,9 @@ impl Dock {
                 },
                 if self.pending {
                     "Updating the RTX plugin...".into()
-                } else if self.rtx && self.small && self.tune.0[FG] > 1 {
+                } else if self.rtx && self.small && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) {
                     "FG needs at least 540 px per side.".into()
-                } else if self.rtx && !self.focused && self.tune.0[FG] > 1 && self.actual < 2 {
+                } else if self.rtx && !self.focused && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) && self.actual < 2 {
                     "Focus the window to resume FG.".into()
                 } else if self.nr_active && self.neural_ms > 0. {
                     format!("Neural pass  ·  {:.1} ms", self.neural_ms)
@@ -353,6 +748,19 @@ impl Dock {
                 },
             ],
         };
+        if self.tab == 3 && self.rtx {
+            if self.page == 1 && self.nr_active && !self.pending {
+                lines[0] = format!(
+                    "{}× {}  ·  {} × {}",
+                    self.live_passes,
+                    if self.live_stage == 1 { "pre" } else { "post" },
+                    self.nr_size.0,
+                    self.nr_size.1
+                );
+            } else if self.page == 0 {
+                lines[0] = format!("{} → {} × {}", lines[0], target.0, target.1);
+            }
+        }
         if let Some(help) = hint {
             lines[2] = help.into();
         }
@@ -413,12 +821,20 @@ mod tests {
             dock.press((230. * s, 52. * s));
             assert_eq!(dock.tab, 3);
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
-            dock.press((262. * s, 180. * s));
+            dock.press((221. * s, 83. * s));
+            dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
+            dock.press((262. * s, 204. * s));
             dock.drag = None;
             assert_eq!(dock.tune.0[FG], 4);
-            dock.press((16. * s, 220. * s));
+            dock.press((132. * s, 83. * s));
+            dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
+            dock.press((30. * s, 117. * s));
+            assert_eq!(dock.tune.0[ENABLE], 0);
+            dock.press((250. * s, 148. * s));
+            assert_eq!(dock.tune.0[STAGE], 2);
+            dock.press((262. * s, 191. * s));
             dock.drag = None;
-            assert_eq!(dock.tune.0[NR], 0);
+            assert_eq!(dock.tune.0[PASSES], 4);
             dock.press((16. * s, 395. * s));
             assert_eq!(dock.tune.0[SCALE], 70);
             dock.press((142. * s, 395. * s));
@@ -437,6 +853,84 @@ mod tests {
         assert_eq!(t, fish);
         t.preset(1, 1);
         assert_eq!(t, Tune::default());
+    }
+    #[test]
+    fn paused_effect_retains_strength_and_old_settings_migrate() {
+        let mut t = Tune::parse("54,80,75,80,55,104,115,110,24,100,30,2,0,65,40,115,90,0");
+        assert_eq!(t.0[ENABLE], 0);
+        assert_eq!(t.0[NR], 35);
+        t.0[PASSES] = 4;
+        t.0[DYNAMIC] = 1;
+        t.0[STAGE] = 2;
+        t.0[NR] = 80;
+        assert_eq!(Tune::parse(&t.save()).neural(), [0, 80, 65, 40, 4, 2, 1]);
+    }
+    #[test]
+    fn resolution_steps_follow_aspect_and_restrict_input() {
+        let mut t = Tune::default();
+        t.0[OUTPUT] = 6;
+        let target = t.target((1280, 720), true);
+        assert_eq!(target, (1920, 1080));
+        assert_eq!(t.target((1280, 720), false), (1280, 720));
+        for height in [900, 720, 540, 540] {
+            t.step_render(target, false);
+            assert_eq!(t.scene(target).1, height);
+        }
+        t.step_render(target, true);
+        assert_eq!(t.scene(target), (1280, 720));
+        assert_eq!(t.scene((3840, 2160)), (1920, 1080));
+        assert!(t.target((3840, 320), true).0 <= 4096);
+    }
+    #[test]
+    fn post_scale_avoids_inactive_subrect_and_restores_selection() {
+        let mut t = Tune::default();
+        t.0[SCALE] = 75;
+        t.0[STAGE] = 2;
+        assert_eq!(t.scene((1280, 720)), (852, 480));
+        t.0[STAGE] = 1;
+        assert_eq!(t.scene((1280, 720)), (960, 540));
+        t.0[STAGE] = 2;
+        t.0[SCALE] = 100;
+        assert_eq!(t.scene((1280, 720)), (1280, 720));
+    }
+    #[test]
+    fn lows_use_slowest_base_intervals() {
+        let mut times = FrameTimes::default();
+        times.push(0.1);
+        for _ in 0..999 {
+            times.push(0.02);
+        }
+        let (one, point) = times.lows();
+        assert!((one - 10. / 0.28).abs() < 0.01);
+        assert!((point - 10.).abs() < 0.01);
+        for _ in 0..1800 {
+            times.push(0.025);
+        }
+        assert!((times.lows().1 - 40.).abs() < 0.01);
+        times.clear();
+        assert_eq!(times.lows(), (0., 0.));
+    }
+    #[test]
+    fn dynamic_toggle_preserves_manual_multiplier() {
+        let mut p = Painter::new();
+        let mut d = Dock {
+            rtx: true,
+            tab: 3,
+            page: 2,
+            window: (1280, 720),
+            ..Default::default()
+        };
+        d.tune.0[FG] = 3;
+        for enabled in [1, 0] {
+            p.begin();
+            d.clear();
+            d.draw(&mut p, [0., 0., 278., 420.], 1., None, 1, 2, "Moonveil");
+            d.press((32., 117.));
+            assert_eq!(d.tune.0[DYNAMIC], enabled);
+            assert_eq!(d.tune.0[FG], 3);
+        }
+        d.press((40., 18.));
+        assert_eq!(d.action, Some(TrayCmd::Panel));
     }
     #[test]
     fn slider_capture() {

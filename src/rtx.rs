@@ -19,7 +19,7 @@ use windows::{
         },
     },
 };
-static START: OnceLock<[u32; 3]> = OnceLock::new();
+static START: OnceLock<[u32; 7]> = OnceLock::new();
 
 pub fn prepare(t: Tune) {
     let Ok(exe) = std::env::current_exe() else { return };
@@ -40,12 +40,12 @@ pub fn prepare(t: Tune) {
 fn configure(t: Tune) -> std::io::Result<()> {
     let path = std::env::current_exe()?.with_file_name("RTXMFG-Universal.json");
     let mut cfg: serde_json::Value = serde_json::json!({
-       "version":13,"followGame":true,"mode":"follow","multiplier":2,
-       "dlss5":t.0[NR]>0,"dlss5HookStage":1,"dlss5DefaultsVersion":3,
+       "version":13,"followGame":t.0[DYNAMIC]==0,"mode":if t.0[DYNAMIC]!=0 {"dynamic"} else {"follow"},"dynamicTargetFrameRate":if t.0[DYNAMIC]!=0 {60}else{0},"multiplier":2,
+       "dlss5":t.0[ENABLE]!=0,"dlss5HookStage":t.0[STAGE],"dlss5DefaultsVersion":3,
        "dlss5ResolutionScale":100,"dlss5ResolutionScaleAuto":false,
        "dlss5OverallIntensity":t.factor(NR),"dlss5StructureIntensity":t.factor(STRUCTURE),"dlss5ToneIntensity":t.factor(TONE),
-       "dlss5UseDlssResources":1,"dlss5PassCount":1,"dlss5CharacterIntensity":-1,
-       "dlss5BlockHudless":true,"dlss5Model":0,"dlss5Boost":false,"intervalLogging":false
+       "dlss5UseDlssResources":1,"dlss5PassCount":t.0[PASSES],"dlss5CharacterIntensity":-1,
+       "dlss5BlockHudless":t.0[STAGE]==1,"dlss5Model":0,"dlss5Boost":false,"intervalLogging":false
     });
     if let Ok(prev) = std::fs::read(&path) {
         if let Ok(serde_json::Value::Object(old)) = serde_json::from_slice(&prev) {
@@ -69,6 +69,8 @@ fn status() -> Option<serde_json::Value> {
     (data["pid"].as_u64() == Some(std::process::id() as u64)).then_some(data)
 }
 pub struct Images {
+    sr_bg: wgpu::BindGroup,
+    fallback_bg: wgpu::BindGroup,
     pub color: Texture,
     pub depth: Texture,
     pub motion: Texture,
@@ -78,15 +80,19 @@ pub struct Images {
     pub clean: Texture,
 }
 impl Images {
-    fn new(gpu: &Gpu, (w, h): (u32, u32), (ow, oh): (u32, u32)) -> Self {
+    fn new(gpu: &Gpu, renderer: &gfx::renderer::Renderer, (w, h): (u32, u32), (ow, oh): (u32, u32), (tw, th): (u32, u32)) -> Self {
         let make =
             |name, w, h, fmt, samples, extra| gfx::target_texture(&gpu.device, name, w, h, fmt, samples, U::RENDER_ATTACHMENT | extra);
+        let color = make("Input", w, h, F::Rgba8Unorm, 1, U::TEXTURE_BINDING);
+        let output = make("SR", tw, th, F::Rgba8Unorm, 1, U::TEXTURE_BINDING | U::STORAGE_BINDING);
         Self {
-            color: make("Input", w, h, F::Rgba8Unorm, 1, U::TEXTURE_BINDING),
+            sr_bg: renderer.composite_input(gpu, &output),
+            fallback_bg: renderer.composite_input(gpu, &color),
+            color,
             depth: make("Depth", w, h, F::R32Float, 1, U::TEXTURE_BINDING),
             motion: make("Motion", w, h, F::Rg16Float, 1, U::TEXTURE_BINDING),
             motion_ms: make("Velocity MS", w, h, F::Rg16Float, gfx::SAMPLES, U::empty()),
-            output: make("SR", ow, oh, F::Rgba8Unorm, 1, U::TEXTURE_BINDING | U::STORAGE_BINDING),
+            output,
             clean: make("Before UI", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_DST | U::TEXTURE_BINDING),
             screen: make("Present", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_SRC),
         }
@@ -170,7 +176,28 @@ impl Commands {
         Ok(v)
     }
 }
+// The render thread never waits on status-file I/O. Only poll after rendered frames,
+// so the reader blocks indefinitely while covered and cannot build a backlog.
+struct Telemetry {
+    poll: std::sync::mpsc::SyncSender<()>,
+    latest: std::sync::mpsc::Receiver<serde_json::Value>,
+}
+impl Telemetry {
+    fn new() -> Self {
+        let (poll, rx) = std::sync::mpsc::sync_channel(1);
+        let (tx, latest) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                if let Some(s) = status() {
+                    let _ = tx.try_send(s);
+                }
+            }
+        });
+        Self { poll, latest }
+    }
+}
 pub struct Present {
+    telemetry: Telemetry,
     swap: IDXGISwapChain3,
     commands: Commands,
     images: Option<Images>,
@@ -179,7 +206,7 @@ pub struct Present {
     frame: u64,
     fg: u32,
     attempts: u32,
-    requested: [u32; 3],
+    requested: [u32; 7],
     heartbeat: u64,
     stalled: u32,
     tries: u32,
@@ -245,6 +272,7 @@ impl Present {
             sl::reflex_mode(1);
             eprintln!("Studio DX12 Streamline ready");
             Some(Self {
+                telemetry: Telemetry::new(),
                 swap,
                 commands,
                 images: None,
@@ -279,8 +307,12 @@ impl Present {
         let (w, h) = c.out_size();
         Some((w, h, c.renderer.readback(&c.gpu, enc, &im.screen)))
     }
+    pub fn reset_history(&mut self) {
+        self.last = None;
+        self.stalled = 0;
+    }
     pub fn begin(&mut self, focused: bool) {
-        if focused && !self.focused && self.fg > 1 {
+        if focused && !self.focused && self.fg > 1 && self.requested[6] == 0 {
             self.retry = true;
             self.tries = 0;
         }
@@ -295,13 +327,18 @@ impl Present {
         sl::marker(2, n);
         let (w, h) = c.renderer.size();
         let (ow, oh) = c.out_size();
-        if self.images.as_ref().is_none_or(|i| (i.color.width(), i.color.height()) != (w, h)) {
+        let t = c.hud.dock.tune;
+        let (tw, th) = t.target((ow, oh), true);
+        if self
+            .images
+            .as_ref()
+            .is_none_or(|i| (i.color.width(), i.color.height()) != (w, h) || (i.output.width(), i.output.height()) != (tw, th))
+        {
             unsafe { self.commands.flush()? };
             self.last = None;
-            self.images = Some(Images::new(&c.gpu, (w, h), (ow, oh)));
+            self.images = Some(Images::new(&c.gpu, &c.renderer, (w, h), (ow, oh), (tw, th)));
         }
         let im = self.images.as_ref().unwrap();
-        let t = c.hud.dock.tune;
         if self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
             match configure(t) {
                 Ok(()) => {
@@ -314,7 +351,13 @@ impl Present {
                 }
             }
         }
-        let fg = if ow.min(oh) < 540 { 1 } else { t.0[FG] };
+        let fg = if ow.min(oh) < 540 {
+            1
+        } else if t.0[DYNAMIC] != 0 {
+            2
+        } else {
+            t.0[FG]
+        };
         if self.retry && fg > 1 {
             sl::dlssg_rearm(fg - 1);
             self.fg = 0;
@@ -371,11 +414,12 @@ impl Present {
         let d = resource(&im.depth);
         let m = resource(&im.motion);
         let b = resource(&im.output);
-        let mode = if w.abs_diff(ow) <= 1 && h.abs_diff(oh) <= 1 {
+        // Pick a feature allocation large enough to contain the tagged input subrect.
+        let mode = if w * 3 > tw * 2 || h * 3 > th * 2 {
             6
-        } else if w * 100 >= ow * 64 {
+        } else if w * 100 > tw * 57 || h * 100 > th * 57 {
             3
-        } else if w * 100 >= ow * 55 {
+        } else if w * 2 > tw || h * 2 > th {
             2
         } else {
             1
@@ -419,8 +463,8 @@ impl Present {
                                 texture: &b,
                                 state: WRITE.0 as _,
                                 extent: sl::Extent {
-                                    width: ow,
-                                    height: oh,
+                                    width: tw,
+                                    height: th,
                                     ..extent
                                 },
                             },
@@ -437,7 +481,7 @@ impl Present {
         self.last = ok.then_some(cam.view_proj);
         c.hud.dock.sr = ok;
         c.renderer
-            .composite(&c.gpu, if ok { &im.output } else { &im.color }, &im.screen, &im.clean);
+            .composite(&c.gpu, if ok { &im.sr_bg } else { &im.fallback_bg }, &im.screen, &im.clean);
         let screen = resource(&im.screen);
         let clean = resource(&im.clean);
         unsafe {
@@ -493,7 +537,9 @@ impl Present {
         c.hud.dock.actual = if code == 0 && self.fg > 1 { presented.min(6) } else { 1 };
         c.hud.dock.focused = self.focused;
         c.hud.dock.small = ow.min(oh) < 540;
-        if self.fg > 1 && presented < 2 && self.focused {
+        // A dynamic provider can intentionally present a single frame. Re-arming
+        // on that signal would interrupt its pacing and repeatedly rebuild state.
+        if t.0[DYNAMIC] == 0 && self.fg > 1 && presented < 2 && self.focused {
             self.stalled += 1;
             if self.stalled >= if self.tries < 3 { 90 } else { 900 } {
                 self.retry = true;
@@ -506,7 +552,10 @@ impl Present {
             }
         }
         if n % 15 == 1 {
-            if let Some(s) = status() {
+            let _ = self.telemetry.poll.try_send(());
+        }
+        {
+            if let Ok(s) = self.telemetry.latest.try_recv() {
                 let done = s["dlss5Evaluations"].as_u64().unwrap_or_default() as u32;
                 let heartbeat = s["heartbeat"].as_u64().unwrap_or_default();
                 if heartbeat != self.heartbeat {
@@ -520,15 +569,27 @@ impl Present {
                     self.attempts = done;
                     let applied = ["dlss5OverallIntensity", "dlss5StructureIntensity", "dlss5ToneIntensity"]
                         .map(|key| (100. * s[key].as_f64().unwrap_or(0.)).round() as u32);
-                    c.hud.dock.pending = if self.requested[0] == 0 {
+                    let dock = &mut c.hud.dock;
+                    let value = |k: &str| s[k].as_u64().unwrap_or_default() as u32;
+                    dock.live_passes = value("dlss5Passes");
+                    dock.live_stage = value("dlss5Stage");
+                    dock.nr_size = (value("dlss5Width"), value("dlss5Height"));
+                    dock.automatic = s["appliedMode"] == "dynamic"
+                        && s["appliedDynamicTargetValid"] == true
+                        && s["appliedDynamicTargetFrameRate"].as_f64() == Some(60.);
+                    dock.pending = if self.requested[0] == 0 {
                         s["dlss5"] == true
                     } else {
-                        applied != self.requested || s["dlss5"] != true
+                        applied != self.requested[1..4]
+                            || s["dlss5"] != true
+                            || value("dlss5PassCount") != self.requested[4]
+                            || value("dlss5HookStage") != self.requested[5]
+                            || (dock.nr_active && (dock.live_stage != self.requested[5] || dock.live_passes != self.requested[4]))
                     };
                     c.hud.dock.neural_ms = s["dlss5GpuMs"].as_f64().unwrap_or(-1.) as f32;
                 }
             }
-            if (n <= 61 || std::env::var_os("STUDIO_CHECK").is_some()) && n % 60 == 1 {
+            if n % 60 == 1 && (n <= 61 || std::env::var_os("STUDIO_CHECK").is_some()) {
                 eprintln!(
                     "RTX frame {n}  SR={ok}  FG={code:#x} presented={presented}  NR={}  eval={}  {}x{}",
                     c.hud.dock.nr_active, self.attempts, w, h

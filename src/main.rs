@@ -76,6 +76,7 @@ Kullanım: pc-aquarium [seçenekler]
   --demo             Gerçek programlar yerine örnek veriyle çalış
   --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
   --tab 0..3         Panel sekmesi (tank, balık, ışık, GPU)
+  --dynamic-fg       Dinamik kare üretimini 60 FPS hedefine ayarla
   --native           RTX eklentisi olmadan başlat
   --life             Denizanası ve fener balığı (J, kapatmak için --no-life)
   --garden           Mercan bahçesi (C, kapatmak için --no-garden)
@@ -104,6 +105,7 @@ Usage: pc-aquarium [options]
   --demo             Use sample data instead of your real programs
   --reef NAME        Lagoon / Ember / Moonveil (R cycles)
   --tab 0..3         Open Tank, Fish, Light or GPU
+  --dynamic-fg       Enable the plugin's 60 FPS target
   --native           Skip the local RTX runtime
   --life             Jellies and lanternfish (J, disable with --no-life)
   --garden           Coral garden (C, disable with --no-garden)
@@ -241,6 +243,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--wallpaper" | "-w" => cli.mode = Mode::Wallpaper,
             "--fullscreen" | "-f" => cli.mode = Mode::Fullscreen,
             "--native" => {},
+            "--dynamic-fg" => cli.opts.tune.0[tune::DYNAMIC]=1,
             "--tune" => cli.opts.tune=tune::Tune::parse(&value("--tune")?),
             "--tab" => cli.opts.tab=(number(value("--tab")?,"--tab")? as usize).min(3),
             "--window" => cli.mode = Mode::Window,
@@ -827,6 +830,9 @@ struct App {
     saver_origin: Option<(f64, f64)>,
     check_t: Instant,
     covered: bool,
+    sleeping: bool,
+    test_cover: Option<Window>,
+    timing: tune::FrameTimes,
     selftest_done: bool,
     /// Öz sınama: (katman, bölge, akvaryumdan önceki görüntü).
     before: Option<(isize, (i32, i32, i32, i32), Vec<u8>)>,
@@ -902,6 +908,9 @@ impl App {
             saver_origin: None,
             check_t: now,
             covered: false,
+            sleeping:false,
+            test_cover:None,
+            timing:Default::default(),
             selftest_done: false,
             before: None,
             last_frame: None,
@@ -927,7 +936,7 @@ impl App {
     fn open(&mut self, el: &ActiveEventLoop, mode: Mode) -> Result<(), String> {
         let icon = Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok();
         let mut attrs = Window::default_attributes().with_title(if rtx::ready(){"Moonveil  ·  Starting RTX…"}else{"PC Aquarium Studio"}).with_window_icon(icon);
-        if self.cli.exit_after.is_some() && std::env::var_os("STUDIO_CHECK").is_none() {
+        if self.cli.exit_after.is_some() {
             // Süreli sınama çalıştırması: kullanıcının üzerinde çalıştığı pencereden odağı alma.
             attrs = attrs.with_active(false);
         }
@@ -997,6 +1006,17 @@ impl App {
         };
         let rt=if mode==Mode::Wallpaper||mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
         core.hud.dock.rtx=rt.is_some();
+        core.hud.dock.launcher=mode!=Mode::Saver;
+        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){core.hud.dock.page=2;}
+        core.hud.dock.wallpaper_rtx=mode==Mode::Wallpaper && rtx::ready();
+        core.hud.dock.drag=None;
+        core.hud.dock.nr_active=false;
+        core.hud.dock.automatic=false;
+        core.hud.dock.pending=false;
+        self.covered=false;
+        self.check_t=Instant::now()-Duration::from_secs(1);
+        self.timing.clear();
+        core.hud.dock.lows=(0.,0.);
         if rt.is_none(){surface.configure(&core.gpu.device,&config);core.hud.dock.sr=false;core.hud.dock.actual=1;}
 
         if self.cli.opts.scale.is_none() {
@@ -1249,12 +1269,6 @@ impl App {
         if self.hidden {
             return Duration::from_millis(200);
         }
-        if self.mode == Mode::Wallpaper {
-            if self.covered && !self.cli.no_throttle {
-                return Duration::from_millis(500);
-            }
-            return Duration::from_secs_f64(1.0 / self.cli.fps.unwrap_or(30) as f64);
-        }
         match self.cli.fps.or_else(||self.core.as_ref().map(|c|c.hud.dock.tune.0[tune::CAP])) {
             Some(f) => Duration::from_secs_f64(1.0 / f as f64),
             None => Duration::ZERO,
@@ -1287,10 +1301,6 @@ impl App {
     fn poll_desktop_input(&mut self, now: Instant) {
         let Some(win) = &self.win else { return };
         let (hwnd, rect) = (win.hwnd, win.rect);
-        if now.duration_since(self.check_t) > Duration::from_millis(1000) {
-            self.check_t = now;
-            self.covered = wallpaper::desktop_covered(hwnd as _, &win.parts);
-        }
         let Some(core) = &mut self.core else { return };
         let pos = wallpaper::cursor_on_desktop(hwnd as _).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < rect.2 && p.1 < rect.3);
         core.cursor = pos.map(|p| (p.0 as f32, p.1 as f32));
@@ -1327,6 +1337,7 @@ impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
         let mut dt = now.duration_since(self.last).as_secs_f32();
+        if self.frames>60 && dt>0. {self.timing.push(dt);}
         self.last = now;
         // Kareler yenilemeye kilitliyken ekranda eşit aralıklarla görünür; ölçülen süredeki küçük
         // oynamalar (iş parçacığının uyanma gecikmesi) harekete yansımasın.
@@ -1354,14 +1365,17 @@ impl App {
         if self.mode == Mode::Wallpaper {
             self.poll_desktop_input(now);
         }
+        if let Some(action)=self.core.as_mut().and_then(|c|c.hud.dock.action.take()){
+            self.command(el,action);
+        }
         if let Some(core)=&mut self.core{
             if core.hud.dock.dirty && core.hud.dock.drag.is_none(){
                 core.hud.dock.dirty=false;
                 let t=core.hud.dock.tune;
-                if self.cli.opts.tune.0[tune::SCALE]!=t.0[tune::SCALE] {
-                    let scale=t.factor(tune::SCALE);
-                    core.set_render_scale(scale);
-                    self.cli.opts.scale=Some(scale);
+                if [tune::SCALE,tune::RENDER,tune::OUTPUT,tune::ENABLE,tune::STAGE].iter().any(|&i|self.cli.opts.tune.0[i]!=t.0[i]) {
+                    let (w,h)=core.out_size();
+                    core.resize(w,h);
+                    self.cli.opts.scale=Some(t.factor(tune::SCALE));
                 }
                 self.cli.opts.tune=t;
                 self.save_settings();
@@ -1380,20 +1394,32 @@ impl App {
             self.frames+=1;self.fps_n+=1;
             if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_CHECK").is_some(){
                 let n=self.frames;
-                if n==430{core.hud.dock.tab=1;}
-                if n==465{core.hud.dock.tab=2;}
-                if n==495{core.hud.panel=false;}
-                if [90,200,310,425,460,490,535].contains(&n){
+                if [60,140,220,300,380,460,540,620,700,780,860].contains(&n){
                     if let Some((w,h,img))=rt.shot(core){
                        let _=gfx::renderer::save_png(std::path::Path::new(&format!("check-{n}.png")),w,h,&img);
                     }
+                    if let Ok(stat)=std::fs::read(std::env::current_exe().unwrap().with_file_name("RTXMFG-Universal.status.json")){
+                       let _=std::fs::write(format!("check-{n}.json"),stat);
+                    }
                 }
-                if n==100 || n==215 || n==320 {
+                if n%80==70 {
                     let mut t=core.hud.dock.tune;
-                    if n==100 {t.0[tune::NR]=70;t.0[tune::TONE]=50;t.0[tune::STRUCTURE]=85;t.0[tune::FG]=4;}
-                    if n==215 {t.0[tune::NR]=0;t.0[tune::FG]=1;core.set_render_scale(0.70);}
-                    if n==320 {t=self.cli.opts.tune;core.set_render_scale(t.factor(tune::SCALE));}
+                    match n{
+                        70=>{core.hud.dock.page=1;t.0[tune::PASSES]=2;}
+                        150=>{t.0[tune::STAGE]=2;}
+                        230=>{t.0[tune::SCALE]=75;}
+                        310=>{t.0[tune::SCALE]=100;}
+                        390=>{t.0[tune::ENABLE]=0;}
+                        470=>{t.0[tune::OUTPUT]=6;t.0[tune::RENDER]=3;core.hud.dock.page=0;}
+                        550=>{t.0[tune::ENABLE]=1;t.0[tune::PASSES]=1;t.0[tune::STAGE]=1;t.0[tune::DYNAMIC]=1;core.hud.dock.page=2;}
+                        630=>{core.hud.dock.tab=0;}
+                        710=>{core.hud.panel=false;}
+                        790=>{core.hud.panel=true;core.hud.dock.tab=3;core.hud.dock.page=2;t.0[tune::DYNAMIC]=0;}
+                        _=>{}
+                    }
                     core.hud.dock.tune=t;
+                    let (w,h)=core.out_size();
+                    core.resize(w,h);
                 }
             }
         }else{match win.surface.get_current_texture() {
@@ -1435,6 +1461,7 @@ impl App {
         if span >= 1.0 {
             self.fps = self.fps_n as f32 / span;
             core.hud.dock.fps=self.fps;
+            core.hud.dock.lows=self.timing.lows();
             self.fps_n = 0;
             self.fps_t = now;
             let target = match (self.mode, self.cli.fps.or_else(||(self.mode!=Mode::Wallpaper).then_some(core.hud.dock.tune.0[tune::CAP]))) {
@@ -1614,7 +1641,16 @@ impl App {
             return;
         }
         self.reported = true;
+        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){
+            if let (Some(core),Some(rt))=(&self.core,self.win.as_ref().and_then(|w|w.rt.as_ref())){
+                if let Some((w,h,img))=rt.shot(core){
+                    let _=gfx::renderer::save_png(std::path::Path::new("steady.png"),w,h,&img);
+                }
+            }
+        }
         self.report_pacing();
+        let (one,point)=self.timing.lows();
+        eprintln!("Rolling base FPS lows: 1% {one:.2}, 0.1% {point:.2}");
         let secs = self.started.elapsed().as_secs_f32();
         if let Some(core) = &self.core {
             let (iw, ih) = core.renderer.size();
@@ -1856,6 +1892,47 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
         let now = Instant::now();
+        if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_PAUSE_CHECK").is_some() {
+            let elapsed=self.started.elapsed().as_secs_f32();
+            if elapsed>7.0 {
+                self.test_cover=None;
+            } else if elapsed>3.0 && self.test_cover.is_none(){
+                if let Some(w)=self.win.as_ref(){
+                    let cover=Window::default_attributes().with_active(false).with_decorations(false)
+                        .with_title("Moonveil pause test").with_position(w.window.inner_position().unwrap())
+                        .with_inner_size(w.window.inner_size());
+                    self.test_cover=el.create_window(cover).ok();
+                }
+            }
+        }
+        if !self.cli.no_throttle && !self.cli.selftest && now.duration_since(self.check_t)>=Duration::from_millis(300) {
+            self.check_t=now;
+            self.covered=self.win.as_ref().is_some_and(|win|match self.mode{
+                Mode::Wallpaper=>wallpaper::desktop_covered(win.hwnd as _,&win.parts),
+                Mode::Window|Mode::Fullscreen=>wallpaper::window_covered(win.hwnd as _),
+                Mode::Saver=>false
+            });
+        }
+        let pause=self.hidden || self.covered;
+        if pause!=self.sleeping {
+            self.sleeping=pause;
+            if let Some(c)=&self.core{c.pause_sampling(pause);}
+            if self.cli.exit_after.is_some(){eprintln!("Pause={pause} at frame {}",self.frames);}
+            self.next=now;
+            self.last=now;
+            self.fps_t=now;
+            self.fps_n=0;
+            self.ticking=false;
+            self.tick_due=false;
+            self.left_tap=Tap::default();
+            self.middle_tap=Tap::default();
+            if let Some(rt)=self.win.as_mut().and_then(|w|w.rt.as_mut()){rt.reset_history();}
+        }
+        if pause {
+            if let Some(t)=&self.ticker {t.set_step(0);}
+            el.set_control_flow(ControlFlow::WaitUntil(now+Duration::from_millis(300)));
+            return;
+        }
         let interval = self.interval();
         // Kare sınırı ekranın yenileme hızına uyuyorsa (60 Hz ekranda 30 kare gibi) kareleri
         // zamanlayıcı değil yenileme sayacı başlatır: her kare ekranda tam olarak aynı sayıda
@@ -1922,7 +1999,11 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if cli.opts.scale.is_none(){cli.opts.scale=Some(cli.opts.tune.factor(tune::SCALE));}
+    if let Some(scale)=cli.opts.scale{
+        cli.opts.tune.0[tune::SCALE]=(scale*100.).round() as u32;
+        cli.opts.tune.0[tune::RENDER]=0;
+        cli.opts.tune.0[tune::OUTPUT]=0;
+    }else{cli.opts.scale=Some(cli.opts.tune.factor(tune::SCALE));}
     let offscreen = if let Some(out) = &cli.gallery {
         Some(run_gallery(&cli, out))
     } else if let Some(scene) = &cli.reel {

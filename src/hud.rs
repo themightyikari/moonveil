@@ -259,6 +259,12 @@ impl Hud {
             self.draw_panel(p, flags, v);
         } else {
             self.panel_rect = None;
+            if self.dock.launcher {
+                let s=v.scale;
+                let r=[v.area[2]-183.*s,v.area[1]+20.*s,163.*s,27.*s];
+                self.dock.button(p,r,s,&format!("{}  ·  Controls  +",v.studio.reef.name()),51,false,v.cursor);
+                self.panel_rect=Some(r);
+            }
             self.flag_hover = None;
             self.card_rect = None;
         }
@@ -275,7 +281,7 @@ impl Hud {
     /// İmleç panelin üstünde mi? (Öyleyse arkasındaki balık seçilmez, tıklama yem atmaz.)
     pub fn over_panel(&self, cursor: Option<(f32, f32)>) -> bool {
         match (self.panel_rect, cursor) {
-            (Some(r), Some((x, y))) if self.panel => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3],
+            (Some(r), Some((x, y))) if self.panel || self.dock.launcher => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3],
             _ => false,
         }
     }
@@ -490,7 +496,7 @@ impl Hud {
     /// Panelin genişliği: en uzun satırı (dile ve sayılara göre değişir) sığdıracak kadar.
     fn panel_width(&self, p: &mut Painter, v: &View) -> f32 {
         let s = v.scale;
-        if self.dock.tab!=0 && !v.wallpaper{return 278.*s;}
+        if self.dock.tab!=0{return 278.*s;}
         // Üst satır da sığmalı: başlık, (varsa) demo imi ve saat ya da gün adı. Uzun yazan dillerde
         // ("Sonnenuntergang", "Coucher du soleil") panel buna göre genişler.
         let small = 12.5 * s;
@@ -508,7 +514,7 @@ impl Hud {
         let y = v.area[1] + 20.0 * s;
         let inner = pw - pad * 2.0;
 
-        if self.dock.tab!=0 && !v.wallpaper {
+        if self.dock.tab!=0 {
             let h=420.*s;
             let r=[x,y,pw,h];
             self.panel_rect=Some(r);self.card_rect=None;self.flag_hover=None;
@@ -523,7 +529,7 @@ impl Hud {
         let stats_h = pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
         let compact = (v.area[3] - v.area[1]) / s < 425.0;
         let guide_h = if v.wallpaper { 83.0 } else if compact { 61.0 } else { 158.0 };
-        let ph = stats_h + guide_h*s + if v.wallpaper{0.}else{36.*s};
+        let ph = stats_h + guide_h*s + 36.*s;
         card(p, x, y, pw, ph, s);
 
         let mut cy = y + pad - 2.0 * s;
@@ -587,15 +593,14 @@ impl Hud {
         let left=x+pad;
         let right=x+pw-pad;
         let name=v.studio.reef.name();
-        let name_w=p.measure(12.0*s,true,name);
-        p.text(left,top+9.0*s,11.5*s,true,rgba(0x8EEEDD,1.0),"CONTROLS");
-        p.text(right-name_w,top+8.5*s,12.0*s,true,rgba(0xC0BEFF,1.0),name);
+        self.dock.button(p,[left,top+3.*s,99.*s,24.*s],s,"Controls  ›",21,false,v.cursor);
+        self.dock.button(p,[right-105.*s,top+3.*s,105.*s,24.*s],s,&format!("{}  ›",name),23,false,v.cursor);
         let text = |p:&mut Painter,offset:f32,line:&str| {
             p.text(left,top+offset*s,12.0*s,false,rgba(WHITE,0.94),line);
         };
         if v.wallpaper {
             text(p,31.0,"Click to feed  ·  Middle-click to startle");
-            text(p,51.0,"Use the tray fish for settings and exit.");
+            self.dock.button(p,[left,top+52.*s,inner,24.*s],s,"Open aquarium window",52,false,v.cursor);
         } else if compact {
             text(p,30.0,"Click to feed  ·  J sea life  ·  B glow");
         } else {
@@ -609,6 +614,7 @@ impl Hud {
             ].into_iter().enumerate() {
                 let tx=left+(i%2) as f32*inner*0.51;
                 let ty=top+(72.0+20.0*(i/2) as f32)*s;
+                self.dock.hit([tx-2.*s,ty,inner*0.49,19.*s],60+i);
                 let accent=if on==Some(false) { DIM } else { 0x97F1E5 };
                 p.rect(tx,ty,18.0*s,16.0*s,4.0*s,rgba(accent,0.15));
                 let kw=p.measure(11.0*s,true,key);
@@ -620,7 +626,7 @@ impl Hud {
                 }
             }
         }
-        if !v.wallpaper{self.dock.tabs(p,[x,y+ph-36.*s,pw,0.],s,v.cursor);}
+        self.dock.tabs(p,[x,y+ph-36.*s,pw,0.],s,v.cursor);
         self.panel_rect = Some([x, y, pw, ph]);
         self.flag_hover = hover;
         self.card_rect = match hover {

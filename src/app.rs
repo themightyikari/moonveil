@@ -41,7 +41,7 @@ pub struct Options {
 }
 
 enum Source {
-    Real { rx: Receiver<Snapshot>, stop: Arc<AtomicBool> },
+    Real { rx: Receiver<Snapshot>, stop: Arc<AtomicBool>, paused: Arc<AtomicBool> },
     Demo { demo: Box<Demo>, acc: f32 },
 }
 
@@ -56,8 +56,9 @@ impl Drop for Source {
 fn real_source() -> Source {
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
-    procs::spawn(tx, stop.clone(), Duration::from_millis(1500), Box::new(|| {}));
-    Source::Real { rx, stop }
+    let paused=Arc::new(AtomicBool::new(false));
+    procs::spawn(tx, stop.clone(), paused.clone(), Duration::from_millis(1500), Box::new(|| {}));
+    Source::Real { rx, stop, paused }
 }
 
 /// Gölgelendirici zamanı bu kadar saniyede bir başa döner (yaklaşık 9 saat). Bu aralıkta tek
@@ -164,6 +165,10 @@ impl Core {
         }
     }
 
+    pub fn pause_sampling(&self, pause:bool) {
+        if let Source::Real{paused,..}=&self.source {paused.store(pause,Ordering::Relaxed);}
+    }
+
     pub fn is_demo(&self) -> bool {
         matches!(self.source, Source::Demo { .. })
     }
@@ -241,7 +246,15 @@ impl Core {
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
-        self.renderer.resize(&self.gpu, w, h, self.render_scale);
+        let out=(w.max(8),h.max(8));
+        let dock=&mut self.hud.dock;
+        dock.window=out;
+        let target=dock.tune.target(out,dock.rtx);
+        let mut display=dock.tune;
+        if !dock.rtx {display.0[crate::tune::ENABLE]=0;}
+        let scene=display.scene(target);
+        self.render_scale=scene.1 as f32/out.1 as f32;
+        self.renderer.resize_scene(&self.gpu,out,scene);
         self.world.set_aspect(w.max(1) as f32 / h.max(1) as f32);
     }
 
@@ -354,7 +367,13 @@ impl Core {
             _ => None,
         };
         let flags = &mut self.flags;
-        self.world.update(dt*self.hud.dock.tune.factor(crate::tune::SPEED), &mut |code| flags.cell(code) as i32);
+        // Small bounded steering steps keep turns and feeding stable at low base rates.
+        // Prepare a single set of GPU instances after all steps, even after a hitch.
+        let span=dt*self.hud.dock.tune.factor(crate::tune::SPEED);
+        let steps=(span*60.-0.01).ceil().clamp(1.,3.) as u32;
+        for _ in 0..steps {
+            self.world.update(span/steps as f32, &mut |code| flags.cell(code) as i32);
+        }
         self.hud.update(dt);
     }
 
@@ -400,7 +419,7 @@ impl Core {
         globals.deep[1]=t.factor(JELLY);
         globals.deep[2]=t.factor(BLOOM);
         globals.deep[3]=t.factor(SHARP);
-        self.lists = self.world.fish_instances();
+        self.world.fill_fish(&mut self.lists);
         if self.studio.life {
             // Small lanternfish cruise on looping paths, independent of process counts.
             let shoal = &mut self.lists[SpeciesId::Sardine.index()];
@@ -427,7 +446,7 @@ impl Core {
             for (k,f) in self.lists[i].iter_mut().skip(ids[i]).enumerate(){motion(f,u32::MAX-k as u32)}
             self.history=current;
         }
-        self.bubbles = self.world.bubble_instances();
+        self.world.fill_bubbles(&mut self.bubbles);
         self.painter.begin();
         let view = hud::View {
             world: &self.world,
@@ -469,7 +488,10 @@ impl Core {
     pub fn click(&mut self, x: f32, y: f32, right: bool) {
         // Panele yapılan tıklama akvaryuma geçmez.
         if self.hud.over_panel(Some((x, y))) {
-            if !right && !self.wallpaper { self.hud.dock.press((x,y)); }
+            if !right {
+                self.hud.dock.press((x,y));
+                if self.wallpaper { self.hud.dock.drag=None; }
+            }
             return;
         }
         let (w, h) = self.out_size();

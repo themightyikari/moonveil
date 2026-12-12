@@ -258,6 +258,7 @@ fn covers(win: (i32, i32, i32, i32), screen: (i32, i32, i32, i32)) -> bool {
 }
 
 struct CoverSearch {
+    stop_at_own: bool,
     own: HWND,
     foreground: HWND,
     screens: Vec<(i32, i32, i32, i32)>,
@@ -266,18 +267,17 @@ struct CoverSearch {
 
 unsafe extern "system" fn enum_cover(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let search = &mut *(lparam as *mut CoverSearch);
+    if search.stop_at_own && hwnd==search.own {return 0;}
     if hwnd == search.own || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
         return 1;
     }
-    // Öndeki pencere ekranı kaplıyorsa yeter (tam ekran oyun, kenarlıksız pencere). Arkadaki
-    // pencerelerden yalnızca büyütülmüş, olağan pencereler sayılır: görünmez yardımcı pencereler
-    // ve saydam katmanlar masaüstünü gizlemez, onlar yüzünden akvaryum yavaşlatılmamalı.
-    if hwnd != search.foreground {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if ex & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED) != 0 || IsZoomed(hwnd) == 0 {
-            return 1;
-        }
-    }
+    // A borderless game may cover a second display even when it isn't focused.
+    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    if ex & WS_EX_TRANSPARENT != 0 || (hwnd!=search.foreground && ex & (WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_LAYERED)!=0) {return 1;}
+    let mut r=RECT{left:0,top:0,right:0,bottom:0};
+    if GetWindowRect(hwnd,&mut r)==0 {return 1;}
+    let rect=(r.left,r.top,r.right,r.bottom);
+    if !search.screens.iter().any(|&s| covers(rect,s)){return 1;}
     if matches!(class_of(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SysListView32" | "SHELLDLL_DefView") {
         return 1;
     }
@@ -287,27 +287,41 @@ unsafe extern "system" fn enum_cover(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) >= 0 && cloaked != 0 {
         return 1;
     }
-    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    if GetWindowRect(hwnd, &mut r) == 0 {
-        return 1;
-    }
     for (i, screen) in search.screens.iter().enumerate() {
-        if covers((r.left, r.top, r.right, r.bottom), *screen) {
-            search.covered[i] = true;
-        }
+        let (x, y, w, h) = *screen;
+        let hidden = if search.stop_at_own {
+            r.left <= x + 2 && r.top <= y + 2 && r.right >= x + w - 2 && r.bottom >= y + h - 2
+        } else {
+            covers(rect, *screen)
+        };
+        search.covered[i] |= hidden;
     }
-    1
+    i32::from(!search.covered.iter().all(|&hidden| hidden))
 }
 
 /// Verilen ekranların her biri bir pencereyle (neredeyse) tümüyle kaplı mı?
 pub fn covered_screens(own: HWND, screens: &[(i32, i32, i32, i32)]) -> Vec<bool> {
-    let mut search = CoverSearch { own, foreground: unsafe { GetForegroundWindow() }, screens: screens.to_vec(), covered: vec![false; screens.len()] };
+    let mut search = CoverSearch { stop_at_own:false,own, foreground: unsafe { GetForegroundWindow() }, screens: screens.to_vec(), covered: vec![false; screens.len()] };
     unsafe { EnumWindows(Some(enum_cover), &mut search as *mut CoverSearch as LPARAM) };
     search.covered
 }
 
-/// Akvaryumun göründüğü ekranların hepsi kaplıysa masaüstü görünmüyordur. Akvaryum iki ekrana
-/// yayılmışken biri açıkta kalıyorsa görünüyor sayılır.
+/// Only an opaque window above the aquarium can cover its client area.
+pub fn window_covered(own: HWND) -> bool {
+    unsafe {
+        if IsIconic(own)!=0 {return true;}
+        if GetForegroundWindow()==own {return false;}
+        let mut r=RECT{left:0,top:0,right:0,bottom:0};
+        let mut origin=POINT{x:0,y:0};
+        if GetClientRect(own,&mut r)==0 || windows_sys::Win32::Graphics::Gdi::ClientToScreen(own,&mut origin)==0 {return false;}
+        let mut search=CoverSearch{own,foreground:GetForegroundWindow(),stop_at_own:true,
+            screens:vec![(origin.x,origin.y,r.right,r.bottom)],covered:vec![false]};
+        EnumWindows(Some(enum_cover),&mut search as *mut CoverSearch as LPARAM);
+        search.covered[0]
+    }
+}
+
+/// A spanning wallpaper stays active while any of its screens is visible.
 pub fn desktop_covered(own: HWND, screens: &[(i32, i32, i32, i32)]) -> bool {
     !screens.is_empty() && covered_screens(own, screens).iter().all(|c| *c)
 }

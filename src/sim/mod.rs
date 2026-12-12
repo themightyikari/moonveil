@@ -105,6 +105,8 @@ pub struct World {
     view: Camera,
     school_goal: Vec3,
     school_timer: f32,
+    steering: Vec<(Vec3,f32,f32)>,
+    feeding: Vec<Vec3>,
     vent_timer: f32,
     first_snapshot: bool,
     /// Yumuşatılmış sistem yükü: akıntı ve bulanıklık bunlardan türetilir.
@@ -207,6 +209,8 @@ impl World {
             view: Camera::new(aspect, 0.0),
             school_goal: Vec3::new(0.0, 2.0, -3.0),
             school_timer: 0.0,
+            steering: Vec::new(),
+            feeding: Vec::new(),
             vent_timer: 1.0,
             first_snapshot: true,
             cpu_smooth: 10.0,
@@ -467,8 +471,9 @@ impl World {
         // --- Yönelim: önce herkes için istenen yön ve hız hesaplanır -----------
         let n = self.fish.len();
         // (istenen yön, istenen hız, dönüş çarpanı)
-        let mut steer: Vec<(Vec3, f32, f32)> = Vec::with_capacity(n);
-        let food: Vec<(usize, Vec3)> = self.bubbles.iter().enumerate().filter(|(_, b)| b.kind == BubbleKind::Food && b.pop == 0.0).map(|(i, b)| (i, b.pos)).collect();
+        self.steering.clear();
+        self.feeding.clear();
+        self.feeding.extend(self.bubbles.iter().filter(|b| b.kind == BubbleKind::Food && b.pop == 0.0).map(|b| b.pos));
         for i in 0..n {
             let f = &self.fish[i];
             let sp = &self.species[f.species.index()];
@@ -481,14 +486,14 @@ impl World {
 
             if f.state == State::Leaving {
                 let side = if f.pos.x >= 0.0 { 1.0 } else { -1.0 };
-                steer.push((Vec3::new(side, 0.05, -0.1).normalize(), beh.speed_max * f.len * 1.5, 1.5));
+                self.steering.push((Vec3::new(side, 0.05, -0.1).normalize(), beh.speed_max * f.len * 1.5, 1.5));
                 continue;
             }
 
             // Yem: en yakın taneye yönel.
             if f.len < 5.0 && f.burst <= 0.0 {
                 let mut best: Option<(f32, Vec3)> = None;
-                for (_, p) in &food {
+                for p in &self.feeding {
                     let d = p.distance(f.pos);
                     if d < 11.0 && best.map(|b| d < b.0).unwrap_or(true) {
                         best = Some((d, *p));
@@ -615,7 +620,7 @@ impl World {
             let vary = 0.82 + 0.36 * vnoise2(t * 0.13 + (f.seed & 1023) as f32, 3.7, f.seed);
             let cruise = lerp(beh.speed_idle, beh.speed_max, f.activity) * f.len * vary;
             let cap = beh.speed_max * f.len * 1.25;
-            steer.push((dir, (cruise * speed_k).min(cap.max(cruise)), 1.0 + 0.6 * edge.min(1.0)));
+            self.steering.push((dir, (cruise * speed_k).min(cap.max(cruise)), 1.0 + 0.6 * edge.min(1.0)));
         }
 
         // --- Hareket ve canlandırma -------------------------------------------------
@@ -626,7 +631,7 @@ impl World {
         for (i, f) in self.fish.iter_mut().enumerate() {
             let sp = &self.species[f.species.index()];
             let beh = &sp.beh;
-            let (want, want_speed, turn_boost) = steer[i];
+            let (want, want_speed, turn_boost) = self.steering[i];
             f.age += dt;
             f.burst = (f.burst - dt).max(0.0);
             f.glow = (f.glow - dt).max(0.0);
@@ -903,8 +908,16 @@ impl World {
         smoothstep(0.72, 0.97, self.mem_smooth)
     }
 
+    #[cfg(test)]
     pub fn fish_instances(&self) -> Vec<Vec<FishInstance>> {
-        let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
+        let mut lists=Vec::new();
+        self.fill_fish(&mut lists);
+        lists
+    }
+
+    pub fn fill_fish(&self,lists:&mut Vec<Vec<FishInstance>>) {
+        lists.resize_with(ALL_SPECIES.len(),Vec::new);
+        for list in lists.iter_mut(){list.clear();}
         for f in &self.fish {
             if !f.visible(self.density){continue}
             let right0 = f.fwd.cross(Vec3::Y).normalize_or_zero();
@@ -915,11 +928,11 @@ impl World {
             let bend = if sp.swim.mode == SwimMode::Lateral { f.bend } else { f.bend * 0.5 };
             lists[f.species.index()].push(FishInstance::new(f.pos, f.fwd, up, f.len*self.fish_scale, [f.phase, f.effort, bend, f.pect], [f.tint[0], f.tint[1], f.tint[2], f.hover]));
         }
-        lists
     }
 
-    pub fn bubble_instances(&self) -> Vec<BubbleInstance> {
-        self.bubbles
+    pub fn fill_bubbles(&self,instances:&mut Vec<BubbleInstance>) {
+        instances.clear();
+        instances.extend(self.bubbles
             .iter()
             .filter(|b|b.kind!=BubbleKind::Flag || self.flags_size>0.)
             .map(|b| {
@@ -935,8 +948,7 @@ impl World {
                 let fade_in = smoothstep(0.0, 0.25, b.age);
                 let (r, alpha) = if b.pop > 0.0 { (b.r * (1.0 + 0.5 * b.pop), (1.0 - b.pop).max(0.0)) } else { (b.r * (0.5 + 0.5 * fade_in), 1.0) };
                 BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, if b.kind==BubbleKind::Flag{r*self.flags_size}else{r}], par: [b.cell as f32, alpha, b.phase, 0.0] }
-            })
-            .collect()
+            }));
     }
 
     /// Fare imlecinin altındaki balığı bulur (kameraya en yakın olanı).

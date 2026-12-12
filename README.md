@@ -8,18 +8,32 @@ Open **Moonveil tuning guide.html** one folder up to compare the presets. **Moon
 
 ## Using the dock
 
-Click a tab, drag a slider and release to save. Hover over a slider for a hint. Each **Reset** affects only its own tab.
+Click **Moonveil · Controls** at the top right when the dock is collapsed. In Tank, **Controls** opens Fish and the reef name opens GPU. The key rows are clickable too. Click the reef name with the minus sign to collapse the dock. On the desktop, tap a slider to set it or choose **Open RTX window** under GPU for the full renderer.
+
+Drag a slider and release to save. Hover over a slider for a hint. **Reset** applies to the whole selected tab, including all three GPU pages when GPU is open.
 
 | Tab | What to try |
 | --- | --- |
 | Tank | Inspect CPU, memory and connection totals. Hover over a flag to see connected programs. |
 | Fish | Start at 54% size and 80% visibility. All species share one scale. Visibility uses a stable selection, so hiding fish leaves the system totals intact. Try Sparse for more open water. Choose 0 for flag size or activity alerts to hide them. |
 | Light | Adjust exposure, bloom, shafts of light, sharpness, water haze and reef glow. Clear softens highlights. Radiant brings out the corals. B controls whether the glow is enabled. |
-| GPU | Render scale changes internal resolution while the panel stays at display resolution. The RTX path uses DLAA at 100% and DLSS Super Resolution below it. Eco reduces resolution and disables neural rendering and generation. Boost requests 3× generation with a 60 FPS base cap. |
+| GPU | Open Display, DLSS 5 or Pacing. Eco reduces resolution and disables neural rendering and frame generation. Boost requests 3× generation and a 60 FPS base cap. |
 
-**DLSS 5 strength** controls the neural pass. Set it to zero to switch it off. **Structure** changes the amount of detail and **Tone** adjusts lighting and color. Release the slider and give the plugin a moment to update. The GPU footer shows the observed state, time spent on the neural pass, and actual render dimensions. The frame cap applies to rendered frames. A tilde marks an estimated output rate.
+### Display
 
-**NVIDIA Frame Gen** requests Off, 2×, 3× or 4×. The 3080 tests confirmed 2× and 3×. The 4× setting is experimental and remains unverified. Look for the active multiplier below the sliders. Generation can pause when the app loses focus. Click the title bar to resume. The RTX edition uses the native rendering path in wallpaper and screen saver modes, and turns off FG below 540 pixels on the shorter side. Use a window to tune before switching modes.
+Choose **Upscale to** first, then **Render at**. The plus and minus buttons step through common heights at the window's aspect ratio. Render scale switches back to a percentage of the chosen output. The scene is fitted to the actual window after upscaling, with the dock drawn at window resolution. **Match window size** follows resizes. Fixed outputs are limited to 4096 pixels wide. Start with 960 × 540 into 1920 × 1080 on a 16∶9 display.
+
+### DLSS 5
+
+Use the checkbox for an on/off comparison. It retains the pass count, strength, structure and tone. Choose 1–4 passes. **Pre-upscale** processes the smaller scene. **Post-upscale** processes the output and can cost substantially more. The plugin skipped evaluations at intermediate scales above Quality in testing, so post mode uses 50–67% or full-size DLAA. Your earlier scale returns when you leave post mode unless you changed it. The footer reports the measured stage, size and pass count when live. Let the plugin finish updating after a change. Rebuilding a feature or allocating a new target can briefly interrupt rendering.
+
+### Pacing
+
+**Dynamic FG** requests the plugin's own 60 FPS target. It adjusts generation while keeping the manual multiplier for later. Turn it off to select Off, 2×, 3× or 4× manually. The base cap limits rendered frames. Watch the active multiplier and measured FPS to check what the GPU actually presented. A tilde means an estimate. Focus the window to resume generation. A 60 FPS target is not a guarantee. Manual 4× remains experimental. FG needs at least 540 pixels on the shorter window axis.
+
+The two low readings measure real base frames, including time spent on live setting changes. They use the slowest 1% and 0.1% of up to 1,800 recent frame intervals after 60 warmup frames. The readings appear after 100 and 1,000 samples respectively. Minimized or covered time is excluded.
+
+Wallpaper and screen saver modes use native graphics. Fully covering the aquarium window, minimizing it, or covering every wallpaper display stops the render loop, simulation and ongoing process sampling. Lightweight visibility checks continue about every 300 ms. A visible display keeps a spanning aquarium running. Use the tray menu or the Tank button to return to the RTX window.
 
 This RTX 3080 setup uses a third-party compatibility plugin. It is experimental and depends on local GPU runtime versions. Launch with `--native` to bypass the plugin, or run the new **Moonveil Native.exe** from the Studio folder. A build without the local runtime also starts in native mode. The earlier Studio executable shares the settings file and may discard new preferences if it saves changes.
 
@@ -38,7 +52,7 @@ The translucent moon jellies and luminous lanternfish are decorative. They do no
 | P | Open the dock or switch between Fish and GPU |
 | F12 | Save a screenshot, including the dock if visible |
 | D | Switch between demo fish and live programs |
-| W | Switch to wallpaper mode. Use the Studio fish icon in the system tray to return to the window. |
+| W | Switch to wallpaper mode. Use the Tank button or the Studio tray icon to return to the window. |
 
 Use the tray menu for the same reef controls in wallpaper mode. Studio keeps its own preferences in `%APPDATA%\PC Aquarium Studio\settings.txt` and uses its own startup entry if enabled. The new tray items and status messages are in English.
 

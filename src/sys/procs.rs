@@ -448,7 +448,7 @@ impl Sampler {
 }
 
 /// Arka planda örnekleyip her görüntüyü kanala yollar. `wake` yeni veri geldiğinde çağrılır.
-pub fn spawn(tx: Sender<Snapshot>, stop: Arc<AtomicBool>, interval: Duration, wake: Box<dyn Fn() + Send>) -> std::thread::JoinHandle<()> {
+pub fn spawn(tx: Sender<Snapshot>, stop: Arc<AtomicBool>, paused: Arc<AtomicBool>, interval: Duration, wake: Box<dyn Fn() + Send>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("ornekleyici".into())
         .spawn(move || {
@@ -457,6 +457,10 @@ pub fn spawn(tx: Sender<Snapshot>, stop: Arc<AtomicBool>, interval: Duration, wa
             sampler.sample();
             std::thread::sleep(Duration::from_millis(450));
             while !stop.load(Ordering::Relaxed) {
+                if paused.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
                 if tx.send(sampler.sample()).is_err() {
                     break;
                 }
