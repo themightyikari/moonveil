@@ -9,12 +9,33 @@ struct JellyOut {
 };
 @vertex
 fn vs_jelly(@builtin(vertex_index) vi: u32, @builtin(instance_index) id: u32) -> JellyOut {
+    return jelly_at(vi,id,G.cam_pos.w);
+}
+
+// The same deformation drives both the color pass and the previous pose.
+struct JellyMotion {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) old:vec4<f32>,
+    @location(1) weight:f32,
+};
+@vertex
+fn vs_jelly_motion(@builtin(vertex_index) vi:u32,@builtin(instance_index) id:u32)->JellyMotion {
+    let now=jelly_at(vi,id,G.cam_pos.w);
+    let then=jelly_at(vi,id,G.jitter.w);
+    let w=select(0.62,0.28,now.data.x>2.5);
+    return JellyMotion(now.clip,G.previous*vec4<f32>(then.wp,1.0),w);
+}
+@fragment
+fn fs_jelly_motion(i:JellyMotion)->@location(0) vec4<f32>{
+    let last=(i.old.xy/i.old.w*vec2<f32>(0.5,-0.5)+0.5)*G.screen.xy;
+    return vec4<f32>(last-i.clip.xy+G.jitter.xy,0.0,i.weight);
+}
+fn jelly_at(vi:u32,id:u32,t:f32)->JellyOut {
     var info = array<vec4<f32>,4>(
         vec4<f32>(-4.3, 2.6,-6.4,0.56), vec4<f32>(6.6,1.0,-2.6,0.81),
         vec4<f32>(-6.25,0.0,0.6,0.46), vec4<f32>(-4.4,1.28,3.1,1.04));
     let k = f32(id);
     let h = info[id];
-    let t = G.cam_pos.w;
     let phase = t*(1.55+0.14*k)+2.5*k;
     let pulse = pow(0.5+0.5*cos(phase),2.0);
     let sway = sin(t*0.21+3.1*k);
@@ -79,7 +100,7 @@ fn vs_jelly(@builtin(vertex_index) vi: u32, @builtin(instance_index) id: u32) ->
     p = vec3<f32>(p.x*cos(tilt)-p.y*sin(tilt),p.x*sin(tilt)+p.y*cos(tilt),p.z);
     p = vec3<f32>(p.x,p.y*cos(pitch)-p.z*sin(pitch),p.y*sin(pitch)+p.z*cos(pitch));
     var o:JellyOut;
-    o.wp = centre+p*h.w;
+    o.wp = centre+p*h.w*G.deep.y;
     o.clip = G.view_proj*vec4<f32>(o.wp,1.0);
     o.tint = mix(vec3<f32>(0.14,0.75,1.0),vec3<f32>(0.88,0.24,0.76),select(0.09,0.82,id==1u||id==2u));
     o.data = data;

@@ -54,3 +54,9 @@ fn fs_up(in: BOut) -> @location(0) vec4<f32> {
     c = c + box4(in.uv, texel) * 4.0;
     return vec4<f32>(c / 16.0, 1.0);
 }
+
+@fragment
+fn fs_display(in:BOut)->@location(0) vec4<f32>{
+ let color=textureSampleLevel(src,samp,in.uv,0.0).rgb;
+ return vec4<f32>(pow(max(color,vec3<f32>(0.0)),vec3<f32>(2.2)),1.0);
+}

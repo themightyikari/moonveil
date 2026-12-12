@@ -17,7 +17,9 @@ struct Globals {
     absorb: vec4<f32>,      // rgb = birim uzaklıkta sönüm, w = ışıltı (biyolüminesans)
     cam_right: vec4<f32>,   // xyz = camera right, w = Studio reef index
     cam_up: vec4<f32>,      // xyz = camera up, w = coral garden enabled
-    deep: vec4<f32>,        // x = ambient life enabled
+    deep: vec4<f32>,
+    previous: mat4x4<f32>,
+    jitter: vec4<f32>,        // x = ambient life enabled
 };
 
 @group(0) @binding(0) var<uniform> G: Globals;

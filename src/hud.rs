@@ -93,6 +93,7 @@ pub fn programs_for(snap: &Snapshot, code: u16) -> Vec<(String, u32)> {
 }
 
 pub struct Hud {
+    pub dock:crate::tune::Dock,
     /// Metinlerin yazıldığı dil (her güncellemede geçerli dilden alınır).
     pub lang: Lang,
     pub labels: Labels,
@@ -179,7 +180,7 @@ fn load_color(frac: f32) -> Color {
 
 impl Hud {
     pub fn new() -> Hud {
-        Hud { lang: lang::current(), labels: Labels::Big, panel: true, help: 14.0, toasts: Vec::new(), notice: None, panel_rect: None, flag_hover: None, card_rect: None }
+        Hud { dock:Default::default(),lang: lang::current(), labels: Labels::Big, panel: true, help: 14.0, toasts: Vec::new(), notice: None, panel_rect: None, flag_hover: None, card_rect: None }
     }
 
     /// Metnin panelin dilindeki karşılığı.
@@ -252,6 +253,7 @@ impl Hud {
         if !p.has_font() {
             return;
         }
+        self.dock.clear();
         self.draw_labels(p, v);
         if self.panel {
             self.draw_panel(p, flags, v);
@@ -261,7 +263,7 @@ impl Hud {
             self.card_rect = None;
         }
         self.draw_toasts(p, v);
-        self.draw_help(p, v);
+        if !self.panel || self.dock.tab==0 {self.draw_help(p, v);}
         self.draw_notice(p, v);
         self.draw_tooltip(p, flags, v);
     }
@@ -305,7 +307,7 @@ impl Hud {
             return;
         }
         let connected = |f: &Fish| country.map(|c| f.info.countries.iter().any(|x| x.0 == c)).unwrap_or(false);
-        let mut list: Vec<&Fish> = v.world.fish.iter().filter(|f| f.state != State::Leaving && if country.is_some() { connected(f) } else { !f.school }).collect();
+        let mut list: Vec<&Fish> = v.world.fish.iter().filter(|f| f.visible(v.world.density) && f.state != State::Leaving && if country.is_some() { connected(f) } else { !f.school }).collect();
         list.sort_by(|a, b| b.len.total_cmp(&a.len));
         let n = if self.labels == Labels::Big && country.is_none() { 12 } else { list.len() };
         let px = 12.5 * v.scale;
@@ -318,7 +320,7 @@ impl Hud {
             if Some(f.id) == v.world.hovered {
                 continue;
             }
-            let Some((sp, depth)) = v.cam.project(f.pos - Vec3::Y * (f.len * belly(f.species) + 0.1), v.w, v.h) else { continue };
+            let Some((sp, depth)) = v.cam.project(f.pos - Vec3::Y * (f.len * v.world.fish_scale * belly(f.species) + 0.1), v.w, v.h) else { continue };
             if sp.x < 20.0 || sp.x > v.w - 20.0 || sp.y < 10.0 || sp.y > v.h - 24.0 {
                 continue;
             }
@@ -326,7 +328,7 @@ impl Hud {
             let tw = p.measure(px, false, text);
             let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
             // Sistem panelinin üstüne yazma.
-            if self.panel && x + tw > panel_left && x < v.area[2] && sp.y > v.area[1] - line && sp.y < v.area[1] + 360.0 * v.scale {
+            if self.panel && x + tw > panel_left && x < v.area[2] && sp.y > v.area[1] - line && sp.y < v.area[1] + 455.0 * v.scale {
                 continue;
             }
             let clear = |y: f32, placed: &[[f32; 4]]| placed.iter().all(|r| x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]);
@@ -488,6 +490,7 @@ impl Hud {
     /// Panelin genişliği: en uzun satırı (dile ve sayılara göre değişir) sığdıracak kadar.
     fn panel_width(&self, p: &mut Painter, v: &View) -> f32 {
         let s = v.scale;
+        if self.dock.tab!=0 && !v.wallpaper{return 278.*s;}
         // Üst satır da sığmalı: başlık, (varsa) demo imi ve saat ya da gün adı. Uzun yazan dillerde
         // ("Sonnenuntergang", "Coucher du soleil") panel buna göre genişler.
         let small = 12.5 * s;
@@ -505,6 +508,13 @@ impl Hud {
         let y = v.area[1] + 20.0 * s;
         let inner = pw - pad * 2.0;
 
+        if self.dock.tab!=0 && !v.wallpaper {
+            let h=420.*s;
+            let r=[x,y,pw,h];
+            self.panel_rect=Some(r);self.card_rect=None;self.flag_hover=None;
+            self.dock.draw(p,r,s,v.cursor,v.world.fish.iter().filter(|f|f.visible(v.world.density)).count(),v.world.fish.len(),v.studio.reef.name());
+            return;
+        }
         let totals = country_totals(snap);
 
         let small = 12.5 * s;
@@ -513,7 +523,7 @@ impl Hud {
         let stats_h = pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
         let compact = (v.area[3] - v.area[1]) / s < 425.0;
         let guide_h = if v.wallpaper { 83.0 } else if compact { 61.0 } else { 158.0 };
-        let ph = stats_h + guide_h*s;
+        let ph = stats_h + guide_h*s + if v.wallpaper{0.}else{36.*s};
         card(p, x, y, pw, ph, s);
 
         let mut cy = y + pad - 2.0 * s;
@@ -590,7 +600,7 @@ impl Hud {
             text(p,30.0,"Click to feed  ·  J sea life  ·  B glow");
         } else {
             text(p,30.0,"Click to feed  ·  Right-click to startle");
-            text(p,48.0,"Hover a program fish for details.");
+            text(p,48.0,"Hover fish for details  ·  P to tune");
             for (i,(key,label,on)) in [
                 ("R","Cycle reefs",None),("T","Time of day",None),
                 ("J","Sea life",Some(v.studio.life)),("B","Glow",Some(v.studio.glow)),
@@ -610,6 +620,7 @@ impl Hud {
                 }
             }
         }
+        if !v.wallpaper{self.dock.tabs(p,[x,y+ph-36.*s,pw,0.],s,v.cursor);}
         self.panel_rect = Some([x, y, pw, ph]);
         self.flag_hover = hover;
         self.card_rect = match hover {
@@ -714,7 +725,7 @@ impl Hud {
         if self.help > 0.0 {
             y -= p.line_height(12.5 * s) + 12.0 * s + 8.0 * s;
         }
-        for t in self.toasts.iter().rev() {
+        for t in self.toasts.iter().rev().take(self.dock.tune.0[crate::tune::ALERTS] as usize) {
             let alpha = (t.age / 0.3).min(1.0) * ((TOAST_LIFE - t.age) / 0.8).clamp(0.0, 1.0);
             let w = p.measure(px, false, &t.text) + 46.0 * s;
             let x = v.area[0] + 22.0 * s;

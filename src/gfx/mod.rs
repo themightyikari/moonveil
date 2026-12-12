@@ -22,7 +22,7 @@ pub const SH_POST: &str = include_str!("shaders/post.wgsl");
 pub const SH_BLOOM: &str = include_str!("shaders/bloom.wgsl");
 pub const SH_UI: &str = include_str!("shaders/ui.wgsl");
 
-/// common.wgsl içindeki `Globals` ile birebir aynı düzen (416 bayt).
+/// common.wgsl içindeki `Globals` ile birebir aynı düzen (496 bayt).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Globals {
@@ -43,6 +43,8 @@ pub struct Globals {
     pub cam_right: [f32; 4],
     pub cam_up: [f32; 4],
     pub deep: [f32; 4],
+    pub previous: [[f32;4];4],
+    pub jitter: [f32;4],
 }
 
 pub struct Gpu {

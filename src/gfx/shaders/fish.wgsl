@@ -24,6 +24,10 @@ struct VIn {
     @location(6) m1: vec4<f32>,
     @location(7) m2: vec4<f32>,
     @location(8) swim: vec4<f32>,   // faz, efor, bükülme, göğüs yüzgeci fazı
+    @location(10) l0:vec4<f32>,
+    @location(11) l1:vec4<f32>,
+    @location(12) l2:vec4<f32>,
+    @location(13) last_swim:vec4<f32>,
     @location(9) tint: vec4<f32>,   // rgb çarpan, w = vurgu
 };
 
@@ -35,6 +39,7 @@ struct VOut {
     @location(3) part: f32,
     @location(4) aux: vec3<f32>,
     @location(5) tint: vec4<f32>,
+    @location(6) old:vec4<f32>,
 };
 
 struct Deformed {
@@ -152,6 +157,11 @@ fn vs_main(in: VIn) -> VOut {
     let wp = to_world(in, d.pos);
     var out: VOut;
     out.clip = G.view_proj * vec4<f32>(wp, 1.0);
+    out.old=out.clip;
+    if(G.jitter.z>0.0){
+        let prior=vec4<f32>(deform(in.pos,in.nrm,in.pf.x,in.pf.y,in.aux,in.last_swim).pos,1.0);
+        out.old=G.previous*vec4<f32>(dot(in.l0,prior),dot(in.l1,prior),dot(in.l2,prior),1.0);
+    }
     out.wpos = wp;
     out.nrm = normalize(vec3<f32>(dot(in.m0.xyz, d.nrm), dot(in.m1.xyz, d.nrm), dot(in.m2.xyz, d.nrm)));
     out.uv = in.uv;
@@ -161,6 +171,11 @@ fn vs_main(in: VIn) -> VOut {
     return out;
 }
 
+@fragment
+fn fs_velocity(i:VOut)->@location(0) vec2<f32>{
+    let last=(i.old.xy/i.old.w*vec2<f32>(0.5,-0.5)+0.5)*G.screen.xy;
+    return last-i.clip.xy+G.jitter.xy;
+}
 @vertex
 fn vs_shadow(in: VIn) -> @builtin(position) vec4<f32> {
     let d = deform(in.pos, in.nrm, in.pf.x, in.pf.y, in.aux, in.swim);

@@ -86,6 +86,7 @@ pub struct Bubble {
 pub type FlagLookup<'a> = &'a mut dyn FnMut(u16) -> i32;
 
 pub struct World {
+    pub fish_scale:f32, pub density:u32,pub flags_size:f32,
     pub fish: Vec<Fish>,
     pub bubbles: Vec<Bubble>,
     pub time: f32,
@@ -179,6 +180,7 @@ fn turn_limit(sp: &Species, len: f32) -> f32 {
 }
 
 impl Fish {
+    pub fn visible(&self,density:u32)->bool{hash_u32(self.seed)%100<density}
     /// Balığın şu an yöneldiği hedef (tanılama ve sınamalar için).
     pub fn goal(&self) -> Vec3 {
         self.goal
@@ -188,6 +190,7 @@ impl Fish {
 impl World {
     pub fn new(seed: u64, aspect: f32, obstacles: Vec<Obstacle>, anemone: Vec3) -> World {
         World {
+            fish_scale:1.,density:100,flags_size:1.,
             fish: Vec::new(),
             bubbles: Vec::new(),
             time: 0.0,
@@ -492,7 +495,7 @@ impl World {
                     }
                 }
                 if let Some((d, p)) = best {
-                    dir = (p - (f.pos + f.fwd * f.len * 0.45)).normalize_or_zero();
+                    dir = (p - (f.pos + f.fwd * f.len * self.fish_scale * 0.45)).normalize_or_zero();
                     speed_k = 1.6 + 0.8 * (1.0 - d / 11.0);
                 }
             }
@@ -720,8 +723,8 @@ impl World {
             }
 
             // Bağlantı baloncukları: ağızdan çıkar.
-            let mouth = f.pos + f.fwd * f.len * 0.48;
-            if f.state != State::Leaving {
+            let mouth = f.pos + f.fwd * f.len * self.fish_scale * 0.48;
+            if f.visible(self.density) && f.state != State::Leaving {
                 if let Some(c) = f.pending_flags.pop() {
                     emit.push((mouth, c, f.len));
                     f.bubble_timer = f.bubble_timer.max(1.5);
@@ -748,7 +751,7 @@ impl World {
                     f.exhaust_timer -= dt * (f.activity - 0.3) * 3.0;
                     if f.exhaust_timer <= 0.0 {
                         f.exhaust_timer = 0.35;
-                        exhaust.push((f.pos + f.fwd * f.len * 0.25 + Vec3::Y * f.len * 0.05, (0.02 + f.len * 0.012).min(0.07)));
+                        exhaust.push((f.pos + f.fwd * f.len * self.fish_scale * 0.25 + Vec3::Y * f.len * self.fish_scale * 0.05, (0.02 + f.len * 0.012).min(0.07)));
                     }
                 }
             }
@@ -843,7 +846,7 @@ impl World {
                         b.life = b.life.min(b.age + 1.8);
                     }
                     for f in &self.fish {
-                        if f.len < 5.0 && (f.pos + f.fwd * f.len * 0.46).distance(b.pos) < 0.12 + f.len * 0.1 {
+                        if f.visible(self.density) && f.len < 5.0 && (f.pos + f.fwd * f.len * self.fish_scale * 0.46).distance(b.pos) < 0.12 + f.len * self.fish_scale * 0.1 {
                             eaten.push(bi);
                             break;
                         }
@@ -903,13 +906,14 @@ impl World {
     pub fn fish_instances(&self) -> Vec<Vec<FishInstance>> {
         let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
         for f in &self.fish {
+            if !f.visible(self.density){continue}
             let right0 = f.fwd.cross(Vec3::Y).normalize_or_zero();
             let up0 = right0.cross(f.fwd);
             let up = up0 * f.roll.cos() + right0 * f.roll.sin();
             let sp = &self.species[f.species.index()];
             // Balina ve vatoz dönerken gövdelerini daha az büker.
             let bend = if sp.swim.mode == SwimMode::Lateral { f.bend } else { f.bend * 0.5 };
-            lists[f.species.index()].push(FishInstance::new(f.pos, f.fwd, up, f.len, [f.phase, f.effort, bend, f.pect], [f.tint[0], f.tint[1], f.tint[2], f.hover]));
+            lists[f.species.index()].push(FishInstance::new(f.pos, f.fwd, up, f.len*self.fish_scale, [f.phase, f.effort, bend, f.pect], [f.tint[0], f.tint[1], f.tint[2], f.hover]));
         }
         lists
     }
@@ -917,6 +921,7 @@ impl World {
     pub fn bubble_instances(&self) -> Vec<BubbleInstance> {
         self.bubbles
             .iter()
+            .filter(|b|b.kind!=BubbleKind::Flag || self.flags_size>0.)
             .map(|b| {
                 if b.kind == BubbleKind::Ripple {
                     let k = saturate(b.age / b.life);
@@ -929,7 +934,7 @@ impl World {
                 }
                 let fade_in = smoothstep(0.0, 0.25, b.age);
                 let (r, alpha) = if b.pop > 0.0 { (b.r * (1.0 + 0.5 * b.pop), (1.0 - b.pop).max(0.0)) } else { (b.r * (0.5 + 0.5 * fade_in), 1.0) };
-                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, r], par: [b.cell as f32, alpha, b.phase, 0.0] }
+                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, if b.kind==BubbleKind::Flag{r*self.flags_size}else{r}], par: [b.cell as f32, alpha, b.phase, 0.0] }
             })
             .collect()
     }
@@ -938,12 +943,13 @@ impl World {
     pub fn pick(&self, cam: &Camera, px: f32, py: f32, w: f32, h: f32) -> Option<u32> {
         let mut best: Option<(f32, u32)> = None;
         for f in &self.fish {
+            if !f.visible(self.density){continue}
             let Some((c, depth)) = cam.project(f.pos, w, h) else { continue };
             let px_per_unit = h / (2.0 * depth * (cam.fov_y * 0.5).tan());
             // Balığın ekrandaki izdüşümü: boyu yönüne göre kısalır.
             let along = Vec2::new(f.fwd.dot(cam.right()), -f.fwd.dot(cam.up()));
-            let half_len = (f.len * 0.5 * px_per_unit * along.length()).max(9.0);
-            let half_h = (f.len * 0.17 * px_per_unit).max(9.0);
+            let half_len = (f.len * self.fish_scale * 0.5 * px_per_unit * along.length()).max(9.0);
+            let half_h = (f.len * self.fish_scale * 0.17 * px_per_unit).max(9.0);
             let axis = if along.length() > 0.05 { along.normalize() } else { Vec2::X };
             let d = Vec2::new(px - c.x, py - c.y);
             let (lx, ly) = (d.dot(axis), d.dot(Vec2::new(-axis.y, axis.x)));
@@ -1005,6 +1011,45 @@ mod tests {
         assert_eq!(species_for(Category::Dev, "code.exe", 500.0), SpeciesId::Bonito);
         assert_eq!(species_for(Category::Security, "MsMpEng.exe", 3000.0), SpeciesId::Shark);
         assert_eq!(species_for(Category::Core, "Memory Compression", 3000.0), SpeciesId::Grouper);
+    }
+
+    #[test]
+    fn scale_preserves_proportions_and_density_keeps_the_monitor_intact(){
+        let mut world=World::new(8,1.778,vec![],Vec3::ZERO);
+        world.apply_snapshot(snapshot((0..40).map(|i|entry(&format!("test{i}"),Category::Office,50.+20.*i as f32,1.)).collect()));
+        let original=world.fish_instances();
+        world.fish_scale=0.45;
+        let small=world.fish_instances();
+        for (a,b) in original.iter().flatten().zip(small.iter().flatten()){
+            for (prev,now) in [(a.m0,b.m0),(a.m1,b.m1),(a.m2,b.m2)] {
+                assert_eq!(prev[3],now[3]);
+                for i in 0..3 {assert!((prev[i]*0.45-now[i]).abs()<0.00001);}
+            }
+        }
+        world.density=40;
+        let visible=world.fish_instances().iter().flatten().count();
+        assert!(visible>0&&visible<40);
+        world.fish.reverse();
+        assert_eq!(world.fish_instances().iter().flatten().count(),visible);
+        assert_eq!(world.snapshot.entries.len(),40);
+        world.density=100;
+        assert_eq!(world.fish_instances().iter().flatten().count(),40);
+    }
+
+    #[test]
+    fn hidden_fish_cannot_be_picked_or_eat(){
+        let mut world=World::new(8,1.778,vec![],Vec3::ZERO);
+        world.apply_snapshot(snapshot(vec![entry("editor",Category::Office,60.,0.)]));
+        world.fish[0].pos=Vec3::ZERO;
+        let cam=Camera::new(1.778,0.);
+        let (p,_)=cam.project(Vec3::ZERO,1280.,720.).unwrap();
+        assert!(world.pick(&cam,p.x,p.y,1280.,720.).is_some());
+        world.density=0;
+        assert!(world.pick(&cam,p.x,p.y,1280.,720.).is_none());
+        world.feed(world.fish[0].fwd*world.fish[0].len*0.46);
+        let flakes=world.bubbles.iter().filter(|b|b.kind==BubbleKind::Food).count();
+        world.update(0.001,&mut |_|0);
+        assert_eq!(world.bubbles.iter().filter(|b|b.kind==BubbleKind::Food&&b.pop==0.).count(),flakes);
     }
 
     #[test]

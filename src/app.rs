@@ -23,6 +23,8 @@ use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    pub tune:crate::tune::Tune,
+    pub tab:usize,
     pub studio: scene::Studio,
     pub demo: bool,
     /// Günün saatini sabitler (0..24); yoksa bilgisayarın saati kullanılır.
@@ -96,8 +98,9 @@ pub struct Core {
     /// Dondurulmuşken zaman ilerlemez (duvar kâğıdı öz sınaması için).
     pub frozen: bool,
     pub render_scale: f32,
-    lists: Vec<Vec<FishInstance>>,
-    bubbles: Vec<BubbleInstance>,
+    pub history:HashMap<u32, FishInstance>,
+    pub lists: Vec<Vec<FishInstance>>,
+    pub bubbles: Vec<BubbleInstance>,
     known: HashMap<String, String>,
     primed: bool,
     seed: u64,
@@ -122,6 +125,8 @@ impl Core {
         renderer.resize(&gpu, w, h, render_scale);
         let world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, obstacles, anemone);
         let mut hud = Hud::new();
+        hud.dock.tune=opts.tune;
+        hud.dock.tab=opts.tab;
         hud.labels = opts.labels;
         hud.panel = opts.panel;
         if !opts.help {
@@ -132,6 +137,7 @@ impl Core {
         let painter = Painter::new();
         sys::memory_mark("yazı tipleri", "fonts");
         Core {
+            history:HashMap::new(),
             gpu,
             renderer,
             painter,
@@ -245,7 +251,7 @@ impl Core {
         self.renderer.resize(&self.gpu, w, h, self.render_scale);
     }
 
-    fn camera(&self) -> Camera {
+    pub fn camera(&self) -> Camera {
         let (w, h) = self.out_size();
         Camera::new(w as f32 / h as f32, self.time)
     }
@@ -329,6 +335,9 @@ impl Core {
             return;
         }
         let dt = dt.clamp(0.0, 0.1);
+        self.world.fish_scale=self.hud.dock.tune.factor(crate::tune::FISH);
+        self.world.density=self.hud.dock.tune.0[crate::tune::DENSITY];
+        self.world.flags_size=self.hud.dock.tune.factor(crate::tune::FLAGS);
         self.time += dt as f64;
         self.drift += dt as f64 * (0.0035 + 0.012 * self.world.current() as f64);
         if let Some(snap) = self.poll_source(dt) {
@@ -345,7 +354,7 @@ impl Core {
             _ => None,
         };
         let flags = &mut self.flags;
-        self.world.update(dt, &mut |code| flags.cell(code) as i32);
+        self.world.update(dt*self.hud.dock.tune.factor(crate::tune::SPEED), &mut |code| flags.cell(code) as i32);
         self.hud.update(dt);
     }
 
@@ -372,7 +381,7 @@ impl Core {
         }
     }
 
-    fn build(&mut self) -> Globals {
+    pub fn build(&mut self) -> Globals {
         let (ow, oh) = self.out_size();
         let (iw, ih) = self.renderer.size();
         let cam = self.camera();
@@ -380,7 +389,17 @@ impl Core {
         let look = scene::look_for(hour, self.world.turbidity(), self.studio);
         // Gölgelendiriciler tek duyarlıklı çalışır; zaman, duyarlığın yettiği bir aralıkta sarılır.
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
-        let globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
+        let mut globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
+        use crate::tune::*;
+        let t=self.hud.dock.tune;
+        self.hud.dock.rendered=(iw,ih);
+        globals.misc[3]*=t.factor(LIGHT);
+        for i in 0..3{globals.absorb[i]*=t.factor(HAZE);}
+        globals.absorb[3]*=t.factor(GLOW);
+        globals.misc[2]*=t.factor(RAYS);
+        globals.deep[1]=t.factor(JELLY);
+        globals.deep[2]=t.factor(BLOOM);
+        globals.deep[3]=t.factor(SHARP);
         self.lists = self.world.fish_instances();
         if self.studio.life {
             // Small lanternfish cruise on looping paths, independent of process counts.
@@ -390,9 +409,23 @@ impl Core {
                 let phase = shader_time * 0.152 + k * 0.158 - 1.25;
                 let pos = glam::Vec3::new(7.6*phase.sin(), -1.52+0.42*(phase*2.0).sin()+0.46*(k*2.4).cos(), 1.15+1.8*phase.cos()+0.25*k.sin());
                 let fwd = glam::Vec3::new(7.6*phase.cos(), 0.84*(phase*2.0).cos(), -1.8*phase.sin());
-                shoal.push(FishInstance::new(pos, fwd, glam::Vec3::Y, 0.90+0.25*(k*3.4).cos(),
+                shoal.push(FishInstance::new(pos, fwd, glam::Vec3::Y, (0.90+0.25*(k*3.4).cos())*self.world.fish_scale,
                     [shader_time*6.1+k,0.78,0.0,shader_time*3.8+k],[0.07,0.28,0.46,-1.0]));
             }
+        }
+        if self.hud.dock.rtx {
+            let mut ids=vec![0usize;self.lists.len()];
+            let mut current=HashMap::new();
+            let mut motion=|f:&mut FishInstance,key:u32|{
+                let prev=self.history.get(&key).copied().unwrap_or(*f);
+                f.last=[prev.m0,prev.m1,prev.m2,prev.swim];current.insert(key,*f);
+            };
+            for fish in self.world.fish.iter().filter(|f|f.visible(self.world.density)){
+                let i=fish.species.index();motion(&mut self.lists[i][ids[i]],fish.id);ids[i]+=1;
+            }
+            let i=SpeciesId::Sardine.index();
+            for (k,f) in self.lists[i].iter_mut().skip(ids[i]).enumerate(){motion(f,u32::MAX-k as u32)}
+            self.history=current;
         }
         self.bubbles = self.world.bubble_instances();
         self.painter.begin();
@@ -402,7 +435,7 @@ impl Core {
             w: ow as f32,
             h: oh as f32,
             area: self.hud_rect(ow, oh),
-            scale: self.ui_scale,
+            scale: self.ui_scale.min((self.hud_rect(ow,oh)[3]-self.hud_rect(ow,oh)[1])/460.).min(ow as f32/328.),
             cursor: self.cursor,
             hour,
             tod: self.tod_name(),
@@ -436,6 +469,7 @@ impl Core {
     pub fn click(&mut self, x: f32, y: f32, right: bool) {
         // Panele yapılan tıklama akvaryuma geçmez.
         if self.hud.over_panel(Some((x, y))) {
+            if !right && !self.wallpaper { self.hud.dock.press((x,y)); }
             return;
         }
         let (w, h) = self.out_size();

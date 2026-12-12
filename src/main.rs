@@ -32,6 +32,9 @@ macro_rules! text2 {
     };
 }
 
+mod tune;
+mod rtx;
+mod streamline;
 mod app;
 mod fish;
 mod flags;
@@ -72,6 +75,8 @@ Kullanım: pc-aquarium [seçenekler]
   --span             Bütün ekranlara yay: tek geniş akvaryum
   --demo             Gerçek programlar yerine örnek veriyle çalış
   --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
+  --tab 0..3         Panel sekmesi (tank, balık, ışık, GPU)
+  --native           RTX eklentisi olmadan başlat
   --life             Denizanası ve fener balığı (J, kapatmak için --no-life)
   --garden           Mercan bahçesi (C, kapatmak için --no-garden)
   --glow             Biyolüminesans (B, kapatmak için --no-glow)
@@ -98,6 +103,8 @@ Usage: pc-aquarium [options]
   --span             Stretch across all screens: one wide aquarium
   --demo             Use sample data instead of your real programs
   --reef NAME        Lagoon / Ember / Moonveil (R cycles)
+  --tab 0..3         Open Tank, Fish, Light or GPU
+  --native           Skip the local RTX runtime
   --life             Jellies and lanternfish (J, disable with --no-life)
   --garden           Coral garden (C, disable with --no-garden)
   --glow             Bioluminescence (B, disable with --no-glow)
@@ -189,7 +196,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
     }
     let mut cli = Cli {
         mode: Mode::Window,
-        opts: Options { studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden, life: saved.life }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        opts: Options { tune:saved.tune, tab:1, studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden, life: saved.life }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
         shot: None,
         gallery: None,
         focus: None,
@@ -233,6 +240,9 @@ fn parse_args() -> Result<Option<Cli>, String> {
             a if a.starts_with("/p") || a.starts_with("/c") => return Ok(None),
             "--wallpaper" | "-w" => cli.mode = Mode::Wallpaper,
             "--fullscreen" | "-f" => cli.mode = Mode::Fullscreen,
+            "--native" => {},
+            "--tune" => cli.opts.tune=tune::Tune::parse(&value("--tune")?),
+            "--tab" => cli.opts.tab=(number(value("--tab")?,"--tab")? as usize).min(3),
             "--window" => cli.mode = Mode::Window,
             "--reef" => {
                 cli.opts.studio.reef = scene::Reef::parse(&value("--reef")?)
@@ -749,6 +759,7 @@ enum UserEvent {
 }
 
 struct Win {
+    rt:Option<rtx::Present>,
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -915,8 +926,8 @@ impl App {
     /// Verilen kipte pencereyi (ve ilk seferde çizim çekirdeğini) açar.
     fn open(&mut self, el: &ActiveEventLoop, mode: Mode) -> Result<(), String> {
         let icon = Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok();
-        let mut attrs = Window::default_attributes().with_title("PC Aquarium Studio").with_window_icon(icon);
-        if self.cli.exit_after.is_some() {
+        let mut attrs = Window::default_attributes().with_title(if rtx::ready(){"Moonveil  ·  Starting RTX…"}else{"PC Aquarium Studio"}).with_window_icon(icon);
+        if self.cli.exit_after.is_some() && std::env::var_os("STUDIO_CHECK").is_none() {
             // Süreli sınama çalıştırması: kullanıcının üzerinde çalıştığı pencereden odağı alma.
             attrs = attrs.with_active(false);
         }
@@ -984,7 +995,10 @@ impl App {
             view_formats: if format == view_format { vec![] } else { vec![view_format] },
             desired_maximum_frame_latency: 2,
         };
-        surface.configure(&core.gpu.device, &config);
+        let rt=if mode==Mode::Wallpaper||mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
+        core.hud.dock.rtx=rt.is_some();
+        if rt.is_none(){surface.configure(&core.gpu.device,&config);core.hud.dock.sr=false;core.hud.dock.actual=1;}
+
         if self.cli.opts.scale.is_none() {
             core.render_scale = app::default_scale(w, h);
         }
@@ -996,7 +1010,8 @@ impl App {
         if mode == Mode::Wallpaper {
             core.hud.help = core.hud.help.max(if self.cli.opts.help { 12.0 } else { 0.0 });
         }
-        self.win = Some(Win { window, surface, config, view_format, hwnd, rect, parts });
+        if rtx::ready(){window.set_title(if rt.is_some(){"Moonveil RTX  ·  PC Aquarium Studio"}else{"Moonveil  ·  PC Aquarium Studio"});}
+        self.win = Some(Win { rt, window, surface, config, view_format, hwnd, rect, parts });
         self.mode = mode;
         self.hidden = false;
         self.saver_origin = None;
@@ -1018,7 +1033,7 @@ impl App {
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, life: core.studio.life, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { tune:core.hud.dock.tune, reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, life: core.studio.life, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
         }
     }
 
@@ -1196,6 +1211,7 @@ impl App {
                     match cmd {
                         TrayCmd::Labels => core.hud.cycle_labels(),
                         TrayCmd::Panel => {
+                            core.hud.dock.drag=None;
                             core.hud.panel = !core.hud.panel;
                             let text = core.hud.t(if core.hud.panel { Msg::PanelOn } else { Msg::PanelOff });
                             core.hud.say(text.to_string());
@@ -1220,7 +1236,7 @@ impl App {
         let Some(core) = &mut self.core else { return };
         let path = pictures_path();
         // Bildirimler ve imleç kartı görüntüye girmesin diye kare yeniden çizilir.
-        let (w, h, img) = core.shot();
+        let (w,h,img)=self.win.as_ref().and_then(|w|w.rt.as_ref()).and_then(|rt|rt.shot(core)).unwrap_or_else(||core.shot());
         let text = match gfx::renderer::save_png(&path, w, h, &img) {
             Ok(()) => lang::fill(core.hud.t(Msg::Saved), &[&path.display().to_string()]),
             Err(e) => lang::fill(core.hud.t(Msg::NotSaved), &[&e.to_string()]),
@@ -1239,7 +1255,7 @@ impl App {
             }
             return Duration::from_secs_f64(1.0 / self.cli.fps.unwrap_or(30) as f64);
         }
-        match self.cli.fps {
+        match self.cli.fps.or_else(||self.core.as_ref().map(|c|c.hud.dock.tune.0[tune::CAP])) {
             Some(f) => Duration::from_secs_f64(1.0 / f as f64),
             None => Duration::ZERO,
         }
@@ -1302,6 +1318,7 @@ impl App {
                 Mode::Window | Mode::Saver => {}
             }
             note!("ekran kartı aygıtı kayboldu; akvaryum yeniden başlatılıyor ({}. deneme)", "graphics device lost; restarting the aquarium (attempt {})", count);
+            if rtx::ready(){args.push("--native".into())}
             let _ = std::process::Command::new(exe).args(&args).env("PC_AQUARIUM_RELAUNCH", count.to_string()).spawn();
         }
         el.exit();
@@ -1337,14 +1354,49 @@ impl App {
         if self.mode == Mode::Wallpaper {
             self.poll_desktop_input(now);
         }
+        if let Some(core)=&mut self.core{
+            if core.hud.dock.dirty && core.hud.dock.drag.is_none(){
+                core.hud.dock.dirty=false;
+                let t=core.hud.dock.tune;
+                if self.cli.opts.tune.0[tune::SCALE]!=t.0[tune::SCALE] {
+                    let scale=t.factor(tune::SCALE);
+                    core.set_render_scale(scale);
+                    self.cli.opts.scale=Some(scale);
+                }
+                self.cli.opts.tune=t;
+                self.save_settings();
+            }
+        }
         marks[1] = Instant::now();
-        let (Some(win), Some(core)) = (&self.win, &mut self.core) else { return };
+        let (Some(win), Some(core)) = (&mut self.win, &mut self.core) else { return };
+        if let Some(rt)=&mut win.rt{if !self.hidden{rt.begin(win.window.has_focus())}}
         core.tick(dt);
         marks[2] = Instant::now();
         if self.hidden || win.config.width < 2 || win.config.height < 2 {
             return;
         }
-        match win.surface.get_current_texture() {
+        if let Some(rt)=&mut win.rt {
+            if let Err(e)=rt.draw(core){eprintln!("Studio DX12 presentation failed: {e}");el.exit();return}
+            self.frames+=1;self.fps_n+=1;
+            if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_CHECK").is_some(){
+                let n=self.frames;
+                if n==430{core.hud.dock.tab=1;}
+                if n==465{core.hud.dock.tab=2;}
+                if n==495{core.hud.panel=false;}
+                if [90,200,310,425,460,490,535].contains(&n){
+                    if let Some((w,h,img))=rt.shot(core){
+                       let _=gfx::renderer::save_png(std::path::Path::new(&format!("check-{n}.png")),w,h,&img);
+                    }
+                }
+                if n==100 || n==215 || n==320 {
+                    let mut t=core.hud.dock.tune;
+                    if n==100 {t.0[tune::NR]=70;t.0[tune::TONE]=50;t.0[tune::STRUCTURE]=85;t.0[tune::FG]=4;}
+                    if n==215 {t.0[tune::NR]=0;t.0[tune::FG]=1;core.set_render_scale(0.70);}
+                    if n==320 {t=self.cli.opts.tune;core.set_render_scale(t.factor(tune::SCALE));}
+                    core.hud.dock.tune=t;
+                }
+            }
+        }else{match win.surface.get_current_texture() {
             Ok(frame) => {
                 marks[3] = Instant::now();
                 let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(win.view_format), ..Default::default() });
@@ -1376,15 +1428,16 @@ impl App {
                 el.exit();
             }
             Err(_) => {}
-        }
+        }}
 
         // Saniyede bir: kare hızını ölç; ekran kartı yetişemiyorsa sahneyi küçült.
         let span = now.duration_since(self.fps_t).as_secs_f32();
         if span >= 1.0 {
             self.fps = self.fps_n as f32 / span;
+            core.hud.dock.fps=self.fps;
             self.fps_n = 0;
             self.fps_t = now;
-            let target = match (self.mode, self.cli.fps) {
+            let target = match (self.mode, self.cli.fps.or_else(||(self.mode!=Mode::Wallpaper).then_some(core.hud.dock.tune.0[tune::CAP]))) {
                 (Mode::Wallpaper, f) => f.unwrap_or(30) as f32,
                 (_, Some(f)) => f as f32,
                 _ => win.window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|r| r as f32 / 1000.0).unwrap_or(60.0).min(60.0),
@@ -1648,7 +1701,9 @@ impl ApplicationHandler<UserEvent> for App {
                     if !self.hidden && (size.width, size.height) != (win.config.width, win.config.height) {
                         win.config.width = size.width;
                         win.config.height = size.height;
-                        win.surface.configure(&core.gpu.device, &win.config);
+                        if let Some(rt)=&mut win.rt{
+                            if let Err(e)=rt.resize(size.width,size.height){eprintln!("Resize failed: {e}");el.exit();return}
+                        }else{win.surface.configure(&core.gpu.device, &win.config);}
                         if self.cli.opts.scale.is_none() {
                             core.render_scale = app::default_scale(size.width, size.height);
                         }
@@ -1672,12 +1727,16 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 } else if let Some(core) = &mut self.core {
                     core.cursor = Some((position.x as f32, position.y as f32));
+                    core.hud.dock.slide(position.x as f32);
                 }
             }
             WindowEvent::CursorLeft { .. } => {
                 if let Some(core) = &mut self.core {
                     core.cursor = None;
                 }
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button:MouseButton::Left,.. } | WindowEvent::Focused(false) => {
+                if let Some(core)=&mut self.core {core.hud.dock.drag=None;}
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
                 if saver {
@@ -1716,6 +1775,13 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Key::Character(c) => match c.to_lowercase().as_str() {
+                        "p" => {
+                            if let Some(core)=&mut self.core{
+                                core.hud.dock.tab=if core.hud.panel && core.hud.dock.tab==1 {3}else{1};
+                                core.hud.panel=true;core.hud.dock.drag=None;core.hud.dock.clear();
+                            }
+                            self.sync_flags();
+                        },
                         "r" => self.command(el, TrayCmd::Reef),
                         "j" => self.command(el, TrayCmd::Life),
                         "b" => self.command(el, TrayCmd::Glow),
@@ -1847,7 +1913,7 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 fn main() {
-    let cli = match parse_args() {
+    let mut cli = match parse_args() {
         Ok(Some(cli)) => cli,
         Ok(None) => return,
         Err(e) => {
@@ -1856,6 +1922,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if cli.opts.scale.is_none(){cli.opts.scale=Some(cli.opts.tune.factor(tune::SCALE));}
     let offscreen = if let Some(out) = &cli.gallery {
         Some(run_gallery(&cli, out))
     } else if let Some(scene) = &cli.reel {
@@ -1871,6 +1938,7 @@ fn main() {
         return;
     }
 
+    rtx::prepare(cli.opts.tune);
     let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(l) => l,
         Err(e) => {

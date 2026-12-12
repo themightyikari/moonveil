@@ -30,17 +30,32 @@ fn tonemap(x: vec3<f32>) -> vec3<f32> {
 }
 
 @fragment
-fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
+fn fs_post(in:PostOut)-> @location(0) vec4<f32> {return shade(in);}
+struct DLInput {
+ @location(0) color:vec4<f32>,
+ @location(1) depth:f32,
+}
+@fragment
+fn fs_input(in:PostOut)->DLInput{
+ let rgb=shade(in).rgb;
+ return DLInput(vec4<f32>(pow(max(rgb,vec3<f32>(0.0)),vec3<f32>(1.0/2.2)),1.0),textureLoad(depth_tex,vec2<i32>(in.pos.xy),0));
+}
+fn shade(in: PostOut) -> vec4<f32> {
     let t = G.cam_pos.w;
     // Suyun kırılmasından gelen çok hafif dalgalanma.
     let wob = vec2<f32>(sin(in.uv.y * 9.0 + t * 0.7), cos(in.uv.x * 7.0 + t * 0.6)) * 0.0007;
     let uv = in.uv + wob;
     let c = in.uv - vec2<f32>(0.5, 0.5);
-    let ca = c * dot(c, c) * 0.0035;
+    let ca = c * dot(c, c) * 0.0012;
     var col = textureSampleLevel(hdr_tex, samp_lin, uv, 0.0).rgb;
     col.r = textureSampleLevel(hdr_tex, samp_lin, uv + ca, 0.0).r;
     col.b = textureSampleLevel(hdr_tex, samp_lin, uv - ca, 0.0).b;
 
+    let dx=vec2<f32>(G.screen.z,0.0);
+    let dy=vec2<f32>(0.0,G.screen.w);
+    let av=0.25*(textureSampleLevel(hdr_tex,samp_lin,uv+dx,0.0).rgb+textureSampleLevel(hdr_tex,samp_lin,uv-dx,0.0).rgb+textureSampleLevel(hdr_tex,samp_lin,uv+dy,0.0).rgb+textureSampleLevel(hdr_tex,samp_lin,uv-dy,0.0).rgb);
+    let bound=0.35*col+vec3<f32>(0.001);
+    col+=G.deep.w*clamp(col-av,-bound,bound);
     // Hacimsel ışık hüzmeleri: bakış ışını boyunca yürüyüp hüzme maskesini topla.
     let px = vec2<i32>(in.uv * G.screen.xy);
     let depth = textureLoad(depth_tex, px, 0);
@@ -69,7 +84,7 @@ fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
     let toward_sun = pow(max(dot(rd, -G.sun_dir.xyz), 0.0), 3.0);
     col = col + G.sun_col.rgb * vec3<f32>(0.5, 0.92, 1.0) * G.sun_dir.w * acc * G.misc.z * 0.011 * (0.55 + 0.9 * toward_sun);
 
-    col = col + textureSampleLevel(bloom_tex, samp_lin, in.uv, 0.0).rgb * 0.1;
+    col = col + textureSampleLevel(bloom_tex, samp_lin, in.uv, 0.0).rgb * 0.1 * G.deep.z;
 
     // Soft ribbons of light just below the surface. Attenuate at geometry.
     let q = in.uv.x + 0.25*in.uv.y + 0.014*sin(t*0.23);

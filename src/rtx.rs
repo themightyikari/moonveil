@@ -1,0 +1,540 @@
+//! Windows-only Streamline presentation path. One native direct queue shared with wgpu.
+//! Each external use restores the state left by wgpu before returning control.
+use crate::{
+    app::Core,
+    gfx::{self, renderer::Frame, Gpu},
+    streamline as sl,
+    tune::*,
+};
+use glam::Mat4;
+use std::{mem::ManuallyDrop as MD, sync::OnceLock};
+use wgpu::{Texture, TextureFormat as F, TextureUsages as U};
+use windows::{
+    core::{Interface, Result},
+    Win32::{
+        Foundation::HWND,
+        Graphics::{
+            Direct3D12::*,
+            Dxgi::{Common::*, *},
+        },
+    },
+};
+static START: OnceLock<[u32; 3]> = OnceLock::new();
+
+pub fn prepare(t: Tune) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(dir) = exe.parent() else { return };
+    if !dir.join("mfg/MFGUnlocker.dll").is_file() || std::env::args().any(|s| s == "--native") {
+        return;
+    }
+    if configure(t).is_err() {
+        return;
+    }
+    std::env::set_var("RTXMFG_DIAGNOSTIC_STATUS_HEARTBEAT", "1");
+    sl::load_mfg_unlocker();
+    if sl::mfg_unlocker_loaded() {
+        std::env::set_var("PC_AQUARIUM_BACKEND", "dx12");
+        let _ = START.set(t.neural());
+    }
+}
+fn configure(t: Tune) -> std::io::Result<()> {
+    let path = std::env::current_exe()?.with_file_name("RTXMFG-Universal.json");
+    let mut cfg: serde_json::Value = serde_json::json!({
+       "version":13,"followGame":true,"mode":"follow","multiplier":2,
+       "dlss5":t.0[NR]>0,"dlss5HookStage":1,"dlss5DefaultsVersion":3,
+       "dlss5ResolutionScale":100,"dlss5ResolutionScaleAuto":false,
+       "dlss5OverallIntensity":t.factor(NR),"dlss5StructureIntensity":t.factor(STRUCTURE),"dlss5ToneIntensity":t.factor(TONE),
+       "dlss5UseDlssResources":1,"dlss5PassCount":1,"dlss5CharacterIntensity":-1,
+       "dlss5BlockHudless":true,"dlss5Model":0,"dlss5Boost":false,"intervalLogging":false
+    });
+    if let Ok(prev) = std::fs::read(&path) {
+        if let Ok(serde_json::Value::Object(old)) = serde_json::from_slice(&prev) {
+            for (k, v) in old {
+                if cfg.get(&k).is_none() {
+                    cfg[k] = v
+                }
+            }
+        }
+    }
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&temp, serde_json::to_vec_pretty(&cfg).unwrap())?;
+    std::fs::rename(temp, path)
+}
+pub fn ready() -> bool {
+    START.get().is_some()
+}
+fn status() -> Option<serde_json::Value> {
+    let path = std::env::current_exe().ok()?.with_file_name("RTXMFG-Universal.status.json");
+    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (data["pid"].as_u64() == Some(std::process::id() as u64)).then_some(data)
+}
+pub struct Images {
+    pub color: Texture,
+    pub depth: Texture,
+    pub motion: Texture,
+    pub motion_ms: Texture,
+    pub output: Texture,
+    pub screen: Texture,
+    pub clean: Texture,
+}
+impl Images {
+    fn new(gpu: &Gpu, (w, h): (u32, u32), (ow, oh): (u32, u32)) -> Self {
+        let make =
+            |name, w, h, fmt, samples, extra| gfx::target_texture(&gpu.device, name, w, h, fmt, samples, U::RENDER_ATTACHMENT | extra);
+        Self {
+            color: make("Input", w, h, F::Rgba8Unorm, 1, U::TEXTURE_BINDING),
+            depth: make("Depth", w, h, F::R32Float, 1, U::TEXTURE_BINDING),
+            motion: make("Motion", w, h, F::Rg16Float, 1, U::TEXTURE_BINDING),
+            motion_ms: make("Velocity MS", w, h, F::Rg16Float, gfx::SAMPLES, U::empty()),
+            output: make("SR", ow, oh, F::Rgba8Unorm, 1, U::TEXTURE_BINDING | U::STORAGE_BINDING),
+            clean: make("Before UI", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_DST | U::TEXTURE_BINDING),
+            screen: make("Present", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_SRC),
+        }
+    }
+}
+fn resource(t: &Texture) -> ID3D12Resource {
+    // SAFETY: only created by a DX12 device. Keep a COM reference through submission.
+    unsafe { t.as_hal::<wgpu::hal::api::Dx12, _, _>(|t| t.unwrap().raw_resource().clone()) }
+}
+const RT: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_RENDER_TARGET;
+const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+const WRITE: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+unsafe fn barrier(cmd: &ID3D12GraphicsCommandList, r: &ID3D12Resource, a: D3D12_RESOURCE_STATES, b: D3D12_RESOURCE_STATES) {
+    let mut x = D3D12_RESOURCE_BARRIER {
+        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+        Anonymous: D3D12_RESOURCE_BARRIER_0 {
+            Transition: MD::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                pResource: MD::new(Some(r.clone())),
+                Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                StateBefore: a,
+                StateAfter: b,
+            }),
+        },
+    };
+    cmd.ResourceBarrier(std::slice::from_ref(&x));
+    MD::drop(&mut (*x.Anonymous.Transition).pResource);
+}
+struct Slot {
+    alloc: ID3D12CommandAllocator,
+    cmd: ID3D12GraphicsCommandList,
+    serial: u64,
+}
+struct Commands {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    slots: Vec<Slot>,
+    next: u64,
+}
+impl Commands {
+    unsafe fn new(device: &ID3D12Device, queue: ID3D12CommandQueue) -> Result<Self> {
+        let fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
+        let mut slots = vec![];
+        for _ in 0..6 {
+            let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+            let cmd: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None)?;
+            cmd.Close()?;
+            slots.push(Slot { alloc, cmd, serial: 0 });
+        }
+        Ok(Self {
+            queue,
+            fence,
+            slots,
+            next: 0,
+        })
+    }
+    unsafe fn wait(&self, serial: u64) -> Result<()> {
+        if self.fence.GetCompletedValue() < serial {
+            self.fence
+                .SetEventOnCompletion(serial, windows::Win32::Foundation::HANDLE::default())?
+        }
+        Ok(())
+    }
+    unsafe fn flush(&mut self) -> Result<()> {
+        self.next += 1;
+        self.queue.Signal(&self.fence, self.next)?;
+        self.wait(self.next)
+    }
+    unsafe fn record<T>(&mut self, f: impl FnOnce(&ID3D12GraphicsCommandList) -> T) -> Result<T> {
+        let index = self.next as usize % self.slots.len();
+        self.wait(self.slots[index].serial)?;
+        let slot = &mut self.slots[index];
+        slot.alloc.Reset()?;
+        slot.cmd.Reset(&slot.alloc, None)?;
+        let v = f(&slot.cmd);
+        slot.cmd.Close()?;
+        self.queue.ExecuteCommandLists(&[Some(slot.cmd.cast()?)]);
+        self.next += 1;
+        self.queue.Signal(&self.fence, self.next)?;
+        slot.serial = self.next;
+        Ok(v)
+    }
+}
+pub struct Present {
+    swap: IDXGISwapChain3,
+    commands: Commands,
+    images: Option<Images>,
+    last: Option<Mat4>,
+    last_time: f32,
+    frame: u64,
+    fg: u32,
+    attempts: u32,
+    requested: [u32; 3],
+    heartbeat: u64,
+    stalled: u32,
+    tries: u32,
+    focused: bool,
+    retry: bool,
+}
+impl Drop for Present {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.commands.flush();
+            sl::resizing();
+            let _ = self.commands.flush();
+        }
+    }
+}
+fn halton(mut i: u32, base: u32) -> f32 {
+    let mut a = 0.;
+    let mut b = 1.;
+    while i != 0 {
+        b /= base as f32;
+        a += b * (i % base) as f32;
+        i /= base
+    }
+    a - 0.5
+}
+static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+impl Present {
+    pub fn open(gpu: &Gpu, hwnd: isize, w: u32, h: u32) -> Option<Self> {
+        if !ready() {
+            return None;
+        }
+        // SAFETY: borrowed COM objects cloned before leaving the HAL callback. The window
+        // owns its proxy until the frame queue drains and the swap chain has been dropped.
+        unsafe {
+            let (device, queue) = gpu
+                .device
+                .as_hal::<wgpu::hal::api::Dx12, _, _>(|d| d.map(|d| (d.raw_device().clone(), d.raw_queue().clone())))?;
+            sl::init(&device);
+            if let Some(why) = sl::status() {
+                eprintln!("RTX disabled: {why}");
+                return None;
+            }
+            let base: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+            let factory = sl::upgrade_factory(&base)?;
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: w,
+                Height: h,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 3,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+                ..Default::default()
+            };
+            let swap: IDXGISwapChain3 = factory
+                .CreateSwapChainForHwnd(&queue, HWND(hwnd as _), &desc, None, None)
+                .inspect_err(|e| eprintln!("RTX swap: {e}"))
+                .ok()?
+                .cast()
+                .ok()?;
+            let commands = Commands::new(&device, queue).ok()?;
+            sl::reflex_mode(1);
+            eprintln!("Studio DX12 Streamline ready");
+            Some(Self {
+                swap,
+                commands,
+                images: None,
+                last: None,
+                last_time: 0.,
+                frame: 0,
+                fg: 0,
+                attempts: 0,
+                requested: *START.get().unwrap(),
+                heartbeat: 0,
+                stalled: 0,
+                tries: 0,
+                focused: false,
+                retry: false,
+            })
+        }
+    }
+    pub fn resize(&mut self, w: u32, h: u32) -> Result<()> {
+        unsafe {
+            self.commands.flush()?;
+            sl::resizing();
+            self.commands.flush()?;
+            self.images = None;
+            self.last = None;
+            self.fg = 0;
+            self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))
+        }
+    }
+    pub fn shot(&self, c: &Core) -> Option<(u32, u32, Vec<u8>)> {
+        let im = self.images.as_ref()?;
+        let enc = c.gpu.device.create_command_encoder(&Default::default());
+        let (w, h) = c.out_size();
+        Some((w, h, c.renderer.readback(&c.gpu, enc, &im.screen)))
+    }
+    pub fn begin(&mut self, focused: bool) {
+        if focused && !self.focused && self.fg > 1 {
+            self.retry = true;
+            self.tries = 0;
+        }
+        self.focused = focused;
+        self.frame = FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        sl::reflex_sleep(self.frame);
+        sl::marker(0, self.frame);
+    }
+    pub fn draw(&mut self, c: &mut Core) -> Result<()> {
+        let n = self.frame;
+        sl::marker(1, n);
+        sl::marker(2, n);
+        let (w, h) = c.renderer.size();
+        let (ow, oh) = c.out_size();
+        if self.images.as_ref().is_none_or(|i| (i.color.width(), i.color.height()) != (w, h)) {
+            unsafe { self.commands.flush()? };
+            self.last = None;
+            self.images = Some(Images::new(&c.gpu, (w, h), (ow, oh)));
+        }
+        let im = self.images.as_ref().unwrap();
+        let t = c.hud.dock.tune;
+        if self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
+            match configure(t) {
+                Ok(()) => {
+                    self.requested = t.neural();
+                    c.hud.dock.pending = true;
+                    self.last = None;
+                }
+                Err(e) => {
+                    eprintln!("Unable to save neural options: {e}");
+                }
+            }
+        }
+        let fg = if ow.min(oh) < 540 { 1 } else { t.0[FG] };
+        if self.retry && fg > 1 {
+            sl::dlssg_rearm(fg - 1);
+            self.fg = 0;
+            self.retry = false;
+            self.stalled = 0;
+        } else if self.fg != fg && c.hud.dock.drag != Some(FG) {
+            sl::dlssg(fg > 1, fg.saturating_sub(1));
+            self.fg = fg;
+            self.stalled = 0;
+        }
+        let cam = c.camera();
+        let mut g = c.build();
+        let mut k = sl::Constants::default();
+        let proj = cam.view_proj * cam.view.inverse();
+        k.view_to_clip = proj.to_cols_array_2d();
+        k.clip_to_view = proj.inverse().to_cols_array_2d();
+        let prior = self.last.unwrap_or(cam.view_proj);
+        k.clip_to_prev_clip = (prior * cam.view_proj.inverse()).to_cols_array_2d();
+        k.prev_clip_to_clip = (cam.view_proj * prior.inverse()).to_cols_array_2d();
+        k.position = cam.pos.to_array();
+        k.right = cam.right().to_array();
+        k.up = cam.up().to_array();
+        k.forward = (cam.target - cam.pos).normalize().to_array();
+        k.near = 0.3;
+        k.far = 220.;
+        k.aspect = cam.aspect;
+        k.fov = cam.fov_y;
+        k.reset = u8::from(self.last.is_none());
+        k.mvec_scale = [1. / w as f32, 1. / h as f32];
+        let phase = ((n - 1) % 16 + 1) as u32;
+        k.jitter = [halton(phase, 2), halton(phase, 3)];
+        g.previous = prior.to_cols_array_2d();
+        g.jitter = [
+            k.jitter[0],
+            k.jitter[1],
+            1.,
+            if self.last.is_some() { self.last_time } else { g.cam_pos[3] },
+        ];
+        self.last_time = g.cam_pos[3];
+        let offset = glam::Vec3::new(2. * k.jitter[0] / w as f32, -2. * k.jitter[1] / h as f32, 0.);
+        let jittered = Mat4::from_translation(offset) * cam.view_proj;
+        g.view_proj = jittered.to_cols_array_2d();
+        g.inv_view_proj = jittered.inverse().to_cols_array_2d();
+        let frame = Frame {
+            globals: g,
+            fish: &c.lists,
+            bubbles: &c.bubbles,
+        };
+        let enc = c
+            .renderer
+            .encode(&c.gpu, &frame, Some(&mut c.painter), &gfx::view(&im.color), Some(im));
+        c.gpu.queue.submit(Some(enc.finish()));
+        let a = resource(&im.color);
+        let d = resource(&im.depth);
+        let m = resource(&im.motion);
+        let b = resource(&im.output);
+        let mode = if w.abs_diff(ow) <= 1 && h.abs_diff(oh) <= 1 {
+            6
+        } else if w * 100 >= ow * 64 {
+            3
+        } else if w * 100 >= ow * 55 {
+            2
+        } else {
+            1
+        };
+        let extent = sl::Extent {
+            top: 0,
+            left: 0,
+            width: w,
+            height: h,
+        };
+        // The three inputs are read-only. The fourth target is owned by DLSS until
+        // evaluation ends. All commands run in-order on wgpu's own direct queue.
+        let ok = unsafe {
+            self.commands.record(|cmd| {
+                for r in [&a, &d, &m] {
+                    barrier(cmd, r, RT, READ)
+                }
+                barrier(cmd, &b, RT, WRITE);
+                let result = sl::set_constants(n, &k)
+                    && sl::tag(
+                        n,
+                        cmd,
+                        sl::Tag {
+                            texture: &d,
+                            state: READ.0 as _,
+                            extent,
+                        },
+                        sl::Tag {
+                            texture: &m,
+                            state: READ.0 as _,
+                            extent,
+                        },
+                        None,
+                        Some((
+                            sl::Tag {
+                                texture: &a,
+                                state: READ.0 as _,
+                                extent,
+                            },
+                            sl::Tag {
+                                texture: &b,
+                                state: WRITE.0 as _,
+                                extent: sl::Extent {
+                                    width: ow,
+                                    height: oh,
+                                    ..extent
+                                },
+                            },
+                            mode,
+                        )),
+                    );
+                barrier(cmd, &b, WRITE, RT);
+                for r in [&a, &d, &m] {
+                    barrier(cmd, r, READ, RT)
+                }
+                result
+            })?
+        };
+        self.last = ok.then_some(cam.view_proj);
+        c.hud.dock.sr = ok;
+        c.renderer
+            .composite(&c.gpu, if ok { &im.output } else { &im.color }, &im.screen, &im.clean);
+        let screen = resource(&im.screen);
+        let clean = resource(&im.clean);
+        unsafe {
+            let back: ID3D12Resource = self.swap.GetBuffer(self.swap.GetCurrentBackBufferIndex())?;
+            self.commands.record(|cmd| {
+                if self.fg > 1 {
+                    let copied = D3D12_RESOURCE_STATE_COPY_DEST;
+                    barrier(cmd, &clean, copied, READ);
+                    for r in [&d, &m] {
+                        barrier(cmd, r, RT, READ)
+                    }
+                    sl::tag(
+                        n,
+                        cmd,
+                        sl::Tag {
+                            texture: &d,
+                            state: READ.0 as _,
+                            extent,
+                        },
+                        sl::Tag {
+                            texture: &m,
+                            state: READ.0 as _,
+                            extent,
+                        },
+                        Some(sl::Tag {
+                            texture: &clean,
+                            state: READ.0 as _,
+                            extent: sl::Extent {
+                                width: ow,
+                                height: oh,
+                                ..extent
+                            },
+                        }),
+                        None,
+                    );
+                    for r in [&d, &m] {
+                        barrier(cmd, r, READ, RT)
+                    }
+                    barrier(cmd, &clean, READ, copied);
+                }
+                barrier(cmd, &screen, RT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                barrier(cmd, &back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+                cmd.CopyResource(&back, &screen);
+                barrier(cmd, &back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+                barrier(cmd, &screen, D3D12_RESOURCE_STATE_COPY_SOURCE, RT);
+            })?;
+            sl::marker(3, n);
+            sl::marker(4, n);
+            self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
+            sl::marker(5, n);
+        }
+        let (code, presented, _) = sl::dlssg_state().unwrap_or((999, 0, 0));
+        c.hud.dock.actual = if code == 0 && self.fg > 1 { presented.min(6) } else { 1 };
+        c.hud.dock.focused = self.focused;
+        c.hud.dock.small = ow.min(oh) < 540;
+        if self.fg > 1 && presented < 2 && self.focused {
+            self.stalled += 1;
+            if self.stalled >= if self.tries < 3 { 90 } else { 900 } {
+                self.retry = true;
+                self.tries = self.tries.saturating_add(1);
+            }
+        } else {
+            self.stalled = 0;
+            if presented > 1 {
+                self.tries = 0;
+            }
+        }
+        if n % 15 == 1 {
+            if let Some(s) = status() {
+                let done = s["dlss5Evaluations"].as_u64().unwrap_or_default() as u32;
+                let heartbeat = s["heartbeat"].as_u64().unwrap_or_default();
+                if heartbeat != self.heartbeat {
+                    self.heartbeat = heartbeat;
+                    c.hud.dock.measured = if s["actualFramesPresented"].as_u64() == Some(presented as u64) {
+                        s["dlssFpsMilli"].as_f64().unwrap_or(0.) as f32 / 1000.
+                    } else {
+                        0.
+                    };
+                    c.hud.dock.nr_active = done > self.attempts && s["dlss5Live"].as_u64().unwrap_or_default() > 0 && s["dlss5Result"] == 1;
+                    self.attempts = done;
+                    let applied = ["dlss5OverallIntensity", "dlss5StructureIntensity", "dlss5ToneIntensity"]
+                        .map(|key| (100. * s[key].as_f64().unwrap_or(0.)).round() as u32);
+                    c.hud.dock.pending = if self.requested[0] == 0 {
+                        s["dlss5"] == true
+                    } else {
+                        applied != self.requested || s["dlss5"] != true
+                    };
+                    c.hud.dock.neural_ms = s["dlss5GpuMs"].as_f64().unwrap_or(-1.) as f32;
+                }
+            }
+            if (n <= 61 || std::env::var_os("STUDIO_CHECK").is_some()) && n % 60 == 1 {
+                eprintln!(
+                    "RTX frame {n}  SR={ok}  FG={code:#x} presented={presented}  NR={}  eval={}  {}x{}",
+                    c.hud.dock.nr_active, self.attempts, w, h
+                );
+            }
+        }
+        Ok(())
+    }
+}

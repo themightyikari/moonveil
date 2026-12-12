@@ -1,12 +1,31 @@
 # PC Aquarium Studio
 
-Local Windows fork of [ahmtsahin/pc-aquarium](https://github.com/ahmtsahin/pc-aquarium) at `d2e0908` (v0.1.1 plus documentation). The current branch is `studio/moonveil`. The first Studio build is on `studio/reef`. The original project and license are preserved below. The upstream release links download the original edition.
+Local Windows fork of [ahmtsahin/pc-aquarium](https://github.com/ahmtsahin/pc-aquarium) at `d2e0908`. The current branch is `studio/tuning`. Earlier versions are on `studio/moonveil` and `studio/reef`. The upstream release links download the original edition.
 
-Open **PC Aquarium Studio.exe** in this folder. Moonveil is the default reef for new installations. For matched sample renders and a feeding replay, open **Moonveil comparison.html** one folder up. **Compare reefs.html** shows the earlier palette choices. Both viewers work offline and leave the running app unchanged.
+Open **Moonveil RTX/Moonveil.exe** for the full kit. First launch can take 15–25 seconds while graphics components load. **PC Aquarium Studio.exe** in this folder is the earlier Moonveil release. Keep the two versions separate and run one at a time. **Moonveil comparison.html** one folder up shows the earlier feeding and modeling changes.
+
+Open **Moonveil tuning guide.html** one folder up to compare the presets. **Moonveil scale comparison.jpg** shows both defaults together. These previews use sample data.
+
+## Using the dock
+
+Click a tab, drag a slider and release to save. Hover over a slider for a hint. Each **Reset** affects only its own tab.
+
+| Tab | What to try |
+| --- | --- |
+| Tank | Inspect CPU, memory and connection totals. Hover over a flag to see connected programs. |
+| Fish | Start at 54% size and 80% visibility. All species share one scale. Visibility uses a stable selection, so hiding fish leaves the system totals intact. Try Sparse for more open water. Choose 0 for flag size or activity alerts to hide them. |
+| Light | Adjust exposure, bloom, shafts of light, sharpness, water haze and reef glow. Clear softens highlights. Radiant brings out the corals. B controls whether the glow is enabled. |
+| GPU | Render scale changes internal resolution while the panel stays at display resolution. The RTX path uses DLAA at 100% and DLSS Super Resolution below it. Eco reduces resolution and disables neural rendering and generation. Boost requests 3× generation with a 60 FPS base cap. |
+
+**DLSS 5 strength** controls the neural pass. Set it to zero to switch it off. **Structure** changes the amount of detail and **Tone** adjusts lighting and color. Release the slider and give the plugin a moment to update. The GPU footer shows the observed state, time spent on the neural pass, and actual render dimensions. The frame cap applies to rendered frames. A tilde marks an estimated output rate.
+
+**NVIDIA Frame Gen** requests Off, 2×, 3× or 4×. The 3080 tests confirmed 2× and 3×. The 4× setting is experimental and remains unverified. Look for the active multiplier below the sliders. Generation can pause when the app loses focus. Click the title bar to resume. The RTX edition uses the native rendering path in wallpaper and screen saver modes, and turns off FG below 540 pixels on the shorter side. Use a window to tune before switching modes.
+
+This RTX 3080 setup uses a third-party compatibility plugin. It is experimental and depends on local GPU runtime versions. Launch with `--native` to bypass the plugin, or run the new **Moonveil Native.exe** from the Studio folder. A build without the local runtime also starts in native mode. The earlier Studio executable shares the settings file and may discard new preferences if it saves changes.
 
 Click in the water to scatter flakes. A ripple marks the click and uneaten flakes fade away. Right-click to startle fish. Hover over a program fish for details. The panel includes a short guide to the controls and dots marking active effects.
 
-The translucent moon jellies and luminous lanternfish are decorative. They do not represent running programs, count toward the fish total or compete for food. Their movement and lighting are in `src/gfx/shaders/medusa.wgsl`.
+The translucent moon jellies and luminous lanternfish are decorative. They do not represent running programs, count toward the fish total or compete for food. The jellyfish mesh and lighting are in `src/gfx/shaders/medusa.wgsl`. Lanternfish use `src/app.rs` and `src/gfx/shaders/fish.wgsl`.
 
 | Key | In the live window |
 | --- | --- |
@@ -16,12 +35,16 @@ The translucent moon jellies and luminous lanternfish are decorative. They do no
 | B | Switch bioluminescence on or off |
 | T | Cycle morning, noon, sunset, night and system time |
 | H / L | Toggle the panel / cycle fish labels |
+| P | Open the dock or switch between Fish and GPU |
+| F12 | Save a screenshot, including the dock if visible |
 | D | Switch between demo fish and live programs |
 | W | Switch to wallpaper mode. Use the Studio fish icon in the system tray to return to the window. |
 
 Use the tray menu for the same reef controls in wallpaper mode. Studio keeps its own preferences in `%APPDATA%\PC Aquarium Studio\settings.txt` and uses its own startup entry if enabled. The new tray items and status messages are in English.
 
-To reproduce the build with Rust MSVC, run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Close Studio before copying that file over the local Studio executable. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
+To reproduce the build with Rust MSVC, run `cargo build --release --locked --bin pc-aquarium`. The binary will be in `target\release`. Place it in the prepared Moonveil RTX folder as `Moonveil.exe` after closing that instance. Keep the native build outside the runtime folder. Run `cargo test --release --locked --bin pc-aquarium` for the test suite.
+
+The local runtime contains Streamline 2.14.16 under `streamline`, DLSS models under `dlss`, the compatibility plugin at `mfg/MFGUnlocker.dll` and `nvngx_dlssnr.dll` next to the executable. These binaries, logs and runtime settings stay outside Git. Studio uses its own copies. The experimental DirectX 12 path is in `src/rtx.rs`. The Streamline bindings in `src/streamline.rs` were adapted from the local Larp GPU code in vodka-v055-mods under GPL-3.0-or-later. See `LICENSE-streamline.txt` for that component. The upstream aquarium license remains in `LICENSE`. This is a local build with no publication or runtime redistribution.
 
 For a preview, pass `--reef moonveil --glow --garden --life --demo --hour 23.5`. The switches `--no-glow`, `--no-garden` and `--no-life` disable individual effects. The added corals are decorative and share the same simulation as the original, so a fish can occasionally swim through a branch.
 

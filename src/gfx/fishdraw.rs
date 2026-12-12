@@ -6,7 +6,7 @@ use crate::fish::species::SwimMode;
 use crate::fish::SpeciesAssets;
 use wgpu::util::DeviceExt;
 
-/// fish.wgsl'deki örnek girdileriyle aynı düzen (80 bayt).
+/// fish.wgsl'deki örnek girdileriyle aynı düzen (144 bayt).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct FishInstance {
@@ -17,6 +17,7 @@ pub struct FishInstance {
     pub swim: [f32; 4],
     /// rgb çarpan, w = vurgu
     pub tint: [f32; 4],
+    pub last: [[f32;4];4],
 }
 
 impl FishInstance {
@@ -34,6 +35,7 @@ impl FishInstance {
             m2: [f.z * len, u.z * len, r.z * len, pos.z],
             swim,
             tint,
+            last:[[0.;4];4],
         }
     }
 }
@@ -61,6 +63,7 @@ pub struct FishDraw {
     species: Vec<SpeciesGpu>,
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    velocity:wgpu::RenderPipeline,
 }
 
 impl FishDraw {
@@ -76,7 +79,7 @@ impl FishDraw {
         let module = shader(device, "fish", &[SH_COMMON, SH_SCENE, SH_FISH]);
 
         let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x2, 4 => Float32x3];
-        let iattrs = wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
+        let iattrs = wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10=>Float32x4, 11=>Float32x4,12=>Float32x4,13=>Float32x4];
         let buffers = [
             wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<FishVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs },
             wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<FishInstance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &iattrs },
@@ -148,7 +151,9 @@ impl FishDraw {
                 SpeciesGpu { vb, ib, index_count: a.mesh.idx.len() as u32, bind_group, inst: DynBuffer::new(device, "fish instances", 80 * 64), count: 0 }
             })
             .collect();
-        FishDraw { species, pipeline, shadow_pipeline }
+        let velocity=super::pipeline(device,PipeDesc{label:"Fish motion",layout:&layout,module:&module,vs:"vs_main",fs:Some("fs_velocity"),buffers:&buffers,
+            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],depth:Some(depth_state(false,wgpu::CompareFunction::LessEqual)),samples:SAMPLES,alpha_to_coverage:false});
+        FishDraw { species, pipeline, shadow_pipeline,velocity }
     }
 
     /// `lists[i]`: i. türün bu karede çizilecek örnekleri.
@@ -162,6 +167,13 @@ impl FishDraw {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, shadow: bool) {
         pass.set_pipeline(if shadow { &self.shadow_pipeline } else { &self.pipeline });
+        self.meshes(pass);
+    }
+    pub fn motion(&self,pass:&mut wgpu::RenderPass<'_>){
+        pass.set_pipeline(&self.velocity);
+        self.meshes(pass);
+    }
+    fn meshes(&self,pass:&mut wgpu::RenderPass<'_>){
         for sp in &self.species {
             if sp.count == 0 {
                 continue;

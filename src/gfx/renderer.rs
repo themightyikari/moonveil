@@ -11,6 +11,7 @@ use wgpu::util::DeviceExt;
 pub const FLAG_ATLAS: u32 = 1024;
 pub const FLAG_CELL: u32 = 64;
 const BLOOM_LEVELS: usize = 5;
+const CELLS: u32 = 24 * 40 + 4 * 48 * 6 + 4 * 44 + 112 * 22;
 const SNOW_COUNT: u32 = 1600;
 
 /// bubbles.wgsl'deki örnek girdisi (32 bayt).
@@ -61,11 +62,14 @@ pub struct Renderer {
     surface_pl: wgpu::RenderPipeline,
     snow_pl: wgpu::RenderPipeline,
     jelly_pl: wgpu::RenderPipeline,
+    jelly_motion: wgpu::RenderPipeline,
     bubble_pl: wgpu::RenderPipeline,
     bright_pl: wgpu::RenderPipeline,
     down_pl: wgpu::RenderPipeline,
     up_pl: wgpu::RenderPipeline,
     post_pl: wgpu::RenderPipeline,
+    inputs:wgpu::RenderPipeline,
+    display:wgpu::RenderPipeline,
     scenery_vb: wgpu::Buffer,
     scenery_ib: wgpu::Buffer,
     scenery_count: u32,
@@ -290,6 +294,12 @@ impl Renderer {
             depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
             samples: SAMPLES, alpha_to_coverage: false,
         });
+        let jelly_motion = pipeline(device,PipeDesc{
+            label:"Medusa velocity",layout:&scene_layout,module:&jelly_mod,
+            vs:"vs_jelly_motion",fs:Some("fs_jelly_motion"),buffers:&[],
+            targets:&[color_target(wgpu::TextureFormat::Rg16Float,Some(wgpu::BlendState::ALPHA_BLENDING))],
+            depth:Some(depth_state(false,wgpu::CompareFunction::Less)),samples:SAMPLES,alpha_to_coverage:false,
+        });
         let seed_attrs = wgpu::vertex_attr_array![0 => Float32x4];
         let snow_pl = pipeline(
             device,
@@ -351,6 +361,10 @@ impl Renderer {
             entries: &[bgl_texture(0, f), bgl_depth(1, f, true), bgl_texture(2, f), bgl_sampler(3, f, false)],
         });
         let post_layout = layout("post", &[&scene_bgl, &post_bgl]);
+        let inputs=pipeline(device,PipeDesc{label:"Neural inputs",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_input"),buffers:&[],
+            targets:&[color_target(wgpu::TextureFormat::Rgba8Unorm,None),color_target(wgpu::TextureFormat::R32Float,None)],depth:None,samples:1,alpha_to_coverage:false});
+        let display=pipeline(device,PipeDesc{label:"Native UI composite",layout:&bloom_layout,module:&bloom_mod,vs:"vs_bloom",fs:Some("fs_display"),buffers:&[],
+            targets:&[color_target(out_format,None)],depth:None,samples:1,alpha_to_coverage:false});
         let post_pl = pipeline(
             device,
             PipeDesc {
@@ -405,12 +419,12 @@ impl Renderer {
             scenery_shadow_pl,
             surface_pl,
             snow_pl,
-            jelly_pl,
+            jelly_pl,jelly_motion,
             bubble_pl,
             bright_pl,
             down_pl,
             up_pl,
-            post_pl,
+            post_pl,inputs,display,
             scenery_vb,
             scenery_ib,
             scenery_count: scenery.idx.len() as u32,
@@ -491,7 +505,7 @@ impl Renderer {
     }
 
     /// Bütün geçişleri kodlar; çağıran isterse ekleme yapıp gönderir.
-    pub fn encode(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>, out: &wgpu::TextureView) -> wgpu::CommandEncoder {
+    pub fn encode(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>, out: &wgpu::TextureView, rt:Option<&crate::rtx::Images>) -> wgpu::CommandEncoder {
         let visible_indices = if frame.globals.cam_up[3] > 0.0 { self.scenery_count } else { self.bare_count };
         gpu.queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&frame.globals));
         self.fish.upload(gpu, frame.fish);
@@ -561,7 +575,6 @@ impl Renderer {
 
             if frame.globals.deep[0] > 0.0 {
                 // Quads in medusa.wgsl: threads, oral arms, gonads, bell.
-                const CELLS: u32 = 24 * 40 + 4 * 48 * 6 + 4 * 44 + 112 * 22;
                 pass.set_pipeline(&self.jelly_pl);
                 pass.draw(0..6 * CELLS, 0..4);
             }
@@ -590,6 +603,32 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
         {
+            if let Some(rt)=rt{
+                let m=view(&rt.motion);
+                let ms=view(&rt.motion_ms);
+                let d=view(&rt.depth);
+                let store=wgpu::Operations{load:wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),store:wgpu::StoreOp::Store};
+                let mut pass=enc.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("Visible fish velocity"),
+                    color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:&ms,resolve_target:Some(&m),ops:store})],
+                    depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment{view:&self.targets.depth_ms,depth_ops:Some(wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}),stencil_ops:None}),
+                    timestamp_writes:None,occlusion_query_set:None});
+                pass.set_bind_group(0,&self.scene_bg,&[]);
+                self.fish.motion(&mut pass);
+                if frame.globals.deep[0]>0.{
+                    pass.set_pipeline(&self.jelly_motion);
+                    pass.draw(0..6*CELLS,0..4);
+                }
+                drop(pass);
+                let mut pass=enc.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("Post and device depth"),
+                    color_attachments:&[out,&d].map(|v|Some(wgpu::RenderPassColorAttachment{view:v,resolve_target:None,ops:store})),
+                    depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None});
+                pass.set_pipeline(&self.inputs);
+                pass.set_bind_group(0,&self.scene_bg,&[]);pass.set_bind_group(1,&self.targets.post_bg,&[]);
+                pass.draw(0..3,0..1);drop(pass);
+                // Leave the DLSS destination in a known state, including on its first use.
+                drop(fullscreen_pass(&mut enc,"Clear SR output",&view(&rt.output),true));
+                return enc;
+            }
             let mut pass = fullscreen_pass(&mut enc, "post", out, true);
             pass.set_pipeline(&self.post_pl);
             pass.set_bind_group(0, &self.scene_bg, &[]);
@@ -602,8 +641,21 @@ impl Renderer {
         enc
     }
 
+    pub fn composite(&self,gpu:&Gpu,input:&wgpu::Texture,output:&wgpu::Texture,clean:&wgpu::Texture){
+        let b=gpu.device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("Reconstruction"),layout:&self.bloom_bgl,
+          entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&view(input))},wgpu::BindGroupEntry{binding:1,resource:wgpu::BindingResource::Sampler(&self.samp_clamp)}]});
+        let mut enc=gpu.device.create_command_encoder(&Default::default());
+        let dest=view(output);
+        let mut pass=fullscreen_pass(&mut enc,"HUD",&dest,true);
+        pass.set_pipeline(&self.display);pass.set_bind_group(0,&b,&[]);pass.draw(0..3,0..1);
+        drop(pass);
+        enc.copy_texture_to_texture(output.as_image_copy(),clean.as_image_copy(),output.size());
+        let mut pass=fullscreen_pass(&mut enc,"Dock",&dest,false);
+        self.ui.draw(&mut pass);drop(pass);
+        gpu.queue.submit(Some(enc.finish()));
+    }
     pub fn render(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>, out: &wgpu::TextureView) {
-        let enc = self.encode(gpu, frame, painter, out);
+        let enc = self.encode(gpu, frame, painter, out,None);
         gpu.queue.submit(Some(enc.finish()));
     }
 
@@ -611,7 +663,11 @@ impl Renderer {
     pub fn render_to_image(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>) -> Vec<u8> {
         let (w, h) = self.out;
         let tex = target_texture(&gpu.device, "shot", w, h, self.out_format, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
-        let mut enc = self.encode(gpu, frame, painter, &view(&tex));
+        let enc = self.encode(gpu, frame, painter, &view(&tex),None);
+        self.readback(gpu,enc,&tex)
+    }
+    pub fn readback(&self,gpu:&Gpu,mut enc:wgpu::CommandEncoder,tex:&wgpu::Texture)->Vec<u8>{
+        let (w,h)=self.out;
         let row = (w * 4).div_ceil(256) * 256;
         let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shot readback"),
@@ -620,7 +676,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
