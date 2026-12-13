@@ -151,6 +151,7 @@ fn belly(id: SpeciesId) -> f32 {
         SpeciesId::Shark => 0.14,
         SpeciesId::Whale => 0.14,
         SpeciesId::Manta => 0.08,
+        SpeciesId::Orca | SpeciesId::Megalodon => 0.16,
     }
 }
 
@@ -261,7 +262,9 @@ impl Hud {
             self.panel_rect = None;
             if self.dock.launcher {
                 let s=v.scale;
-                let r=[v.area[2]-183.*s,v.area[1]+20.*s,163.*s,27.*s];
+                let mut bounds=v.area;
+                if v.wallpaper { bounds[3]-=48.*s; }
+                let r=self.dock.floating.place(bounds,163.*s,27.*s,s);
                 self.dock.button(p,r,s,&format!("{}  ·  Controls  +",v.studio.reef.name()),51,false,v.cursor);
                 self.panel_rect=Some(r);
             }
@@ -269,7 +272,7 @@ impl Hud {
             self.card_rect = None;
         }
         self.draw_toasts(p, v);
-        if !self.panel || self.dock.tab==0 {self.draw_help(p, v);}
+        if !self.panel || (self.dock.tab==0 && self.dock.floating.layout.rows==0) {self.draw_help(p, v);}
         self.draw_notice(p, v);
         self.draw_tooltip(p, flags, v);
     }
@@ -318,25 +321,20 @@ impl Hud {
         let n = if self.labels == Labels::Big && country.is_none() { 12 } else { list.len() };
         let px = 12.5 * v.scale;
         let line = p.line_height(px);
-        let panel_left = v.area[2] - self.panel_width(p, v) - 28.0 * v.scale;
         // Yerleşen etiketlerin kutuları: sonraki (daha küçük balığın) etiketi bunlara binmez.
         // Açık duran bayrak kartı da dolu sayılır; etiketler onun altına yazılmaz.
-        let mut placed: Vec<[f32; 4]> = self.card_rect.into_iter().collect();
+        let mut placed: Vec<[f32; 4]> = self.card_rect.into_iter().chain(self.panel_rect).collect();
         for f in list.iter().take(n) {
             if Some(f.id) == v.world.hovered {
                 continue;
             }
-            let Some((sp, depth)) = v.cam.project(f.pos - Vec3::Y * (f.len * v.world.fish_scale * belly(f.species) + 0.1), v.w, v.h) else { continue };
+            let Some((sp, depth)) = v.cam.project(f.pos - Vec3::Y * (f.shown_len(v.world.fish_scale) * belly(f.species) + 0.1), v.w, v.h) else { continue };
             if sp.x < 20.0 || sp.x > v.w - 20.0 || sp.y < 10.0 || sp.y > v.h - 24.0 {
                 continue;
             }
             let text = Self::title_of(f);
             let tw = p.measure(px, false, text);
             let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
-            // Sistem panelinin üstüne yazma.
-            if self.panel && x + tw > panel_left && x < v.area[2] && sp.y > v.area[1] - line && sp.y < v.area[1] + 455.0 * v.scale {
-                continue;
-            }
             let clear = |y: f32, placed: &[[f32; 4]]| placed.iter().all(|r| x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]);
             // Önce balığın hemen altı; doluysa bir satır aşağısı; o da doluysa etiket yazılmaz.
             let Some(y) = [sp.y, sp.y + line].into_iter().find(|y| clear(*y, &placed)) else { continue };
@@ -506,19 +504,38 @@ impl Hud {
         (272.0 * s).max(p.measure(11.5 * s, false, &self.stats_line(v)) + 30.0 * s).max(head + 30.0 * s)
     }
 
+    fn place_panel(&mut self,p:&mut Painter,v:&View,w:f32,body:f32)->[f32;4] {
+        let header=match self.dock.floating.layout.rows {1=>34.,2=>64.,_=>125.}*v.scale;
+        let mut bounds=v.area;
+        if v.wallpaper {
+            // Keep the grip above the usual bottom taskbar even in single-row mode.
+            bounds[3]=(bounds[3]-48.*v.scale).max(bounds[1]+body+header);
+        }
+        let rect=self.dock.floating.place(bounds,w,body+header,v.scale);
+        self.panel_rect=Some(rect);
+        self.dock.panel_bar(p,rect,v.scale,v.cursor,v.studio.life,v.studio.glow);
+        if self.dock.floating.layout.rows==0 { self.dock.reef_bar(p,rect,v.scale,v.studio.reef,v.cursor); }
+        [rect[0],rect[1]+header,w,body]
+    }
+
     fn draw_panel(&mut self, p: &mut Painter, flags: &mut FlagAtlas, v: &View) {
         let s = v.scale;
         let snap = &v.world.snapshot;
         let (pw, pad) = (self.panel_width(p, v), 15.0 * s);
-        let x = v.area[2] - pw - 20.0 * s;
-        let y = v.area[1] + 20.0 * s;
+        let rows=self.dock.floating.layout.rows;
+        if rows!=0 {
+            self.place_panel(p,v,278.*s,0.);
+            self.card_rect=None;
+            self.flag_hover=None;
+            return;
+        }
         let inner = pw - pad * 2.0;
 
         if self.dock.tab!=0 {
             let h=420.*s;
-            let r=[x,y,pw,h];
-            self.panel_rect=Some(r);self.card_rect=None;self.flag_hover=None;
-            self.dock.draw(p,r,s,v.cursor,v.world.fish.iter().filter(|f|f.visible(v.world.density)).count(),v.world.fish.len(),v.studio.reef.name());
+            let r=self.place_panel(p,v,pw,h);
+            self.card_rect=None;self.flag_hover=None;
+            self.dock.draw(p,r,s,v.cursor,v.world.fish.iter().filter(|f|f.visible(v.world.density)).count(),v.world.fish.len(),v.tod);
             return;
         }
         let totals = country_totals(snap);
@@ -530,6 +547,7 @@ impl Hud {
         let compact = (v.area[3] - v.area[1]) / s < 425.0;
         let guide_h = if v.wallpaper { 83.0 } else if compact { 61.0 } else { 158.0 };
         let ph = stats_h + guide_h*s + 36.*s;
+        let [x,y,_,_]=self.place_panel(p,v,pw,ph);
         card(p, x, y, pw, ph, s);
 
         let mut cy = y + pad - 2.0 * s;
@@ -592,9 +610,9 @@ impl Hud {
         p.rect(x+pad,top,inner,s,0.0,rgba(0x648da9,0.45));
         let left=x+pad;
         let right=x+pw-pad;
-        let name=v.studio.reef.name();
+        let name=if v.tod.is_empty(){"Auto"}else{v.tod};
         self.dock.button(p,[left,top+3.*s,99.*s,24.*s],s,"Controls  ›",21,false,v.cursor);
-        self.dock.button(p,[right-105.*s,top+3.*s,105.*s,24.*s],s,&format!("{}  ›",name),23,false,v.cursor);
+        self.dock.button(p,[right-105.*s,top+3.*s,105.*s,24.*s],s,&format!("Time  ·  {}  ›",name),61,false,v.cursor);
         let text = |p:&mut Painter,offset:f32,line:&str| {
             p.text(left,top+offset*s,12.0*s,false,rgba(WHITE,0.94),line);
         };
@@ -627,7 +645,6 @@ impl Hud {
             }
         }
         self.dock.tabs(p,[x,y+ph-36.*s,pw,0.],s,v.cursor);
-        self.panel_rect = Some([x, y, pw, ph]);
         self.flag_hover = hover;
         self.card_rect = match hover {
             Some(FlagHover::Country(code)) => Some(self.draw_country_card(p, flags, v, x + pw, y + ph + 8.0 * s, pw, code)),

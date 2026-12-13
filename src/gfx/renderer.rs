@@ -42,7 +42,16 @@ struct Targets {
     post_bg: wgpu::BindGroup,
 }
 
+// This pair exists only below the requested resolution. DLSS, DXR and
+// interpolation keep their original allocations during a scale adjustment.
+struct ReducedFlow {
+    size:(u32,u32), ms:wgpu::TextureView, flow:wgpu::TextureView, source:wgpu::BindGroup
+}
+mod previews;
 pub struct Renderer {
+    previews:previews::Habitats,
+    reduce_pl: wgpu::RenderPipeline,
+    reduced: Option<ReducedFlow>,
     pub out_format: wgpu::TextureFormat,
     pub ray_mesh:Option<crate::rtx::dxr::Geometry>,
     /// Çıktının (pencerenin) piksel boyutu; iç çizim boyutu bundan küçük olabilir.
@@ -58,6 +67,7 @@ pub struct Renderer {
     targets: Targets,
     caustic_pl: wgpu::RenderPipeline,
     background_pl: wgpu::RenderPipeline,
+    scenery_motion: wgpu::RenderPipeline,
     scenery_pl: wgpu::RenderPipeline,
     scenery_shadow_pl: wgpu::RenderPipeline,
     surface_pl: wgpu::RenderPipeline,
@@ -70,18 +80,21 @@ pub struct Renderer {
     up_pl: wgpu::RenderPipeline,
     post_pl: wgpu::RenderPipeline,
     inputs:wgpu::RenderPipeline,
+    camera_motion:wgpu::RenderPipeline,
     display:wgpu::RenderPipeline,
     scenery_vb: wgpu::Buffer,
     scenery_ib: wgpu::Buffer,
-    scenery_count: u32,
+    gardens: [std::ops::Range<u32>;7],
     bare_count: u32,
     floor_count: u32,
+    floors: [std::ops::Range<u32>;7],
     surface_vb: wgpu::Buffer,
     snow_vb: wgpu::Buffer,
     bubbles: DynBuffer,
     bubble_count: u32,
     bubble_bg: wgpu::BindGroup,
     flags_tex: wgpu::Texture,
+    visitors: super::visitors::Visitors,
     pub fish: FishDraw,
     pub ui: UiGpu,
 }
@@ -132,12 +145,17 @@ impl Renderer {
         let globals_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("globals bgl"), entries: &[bgl_uniform(0, vf)] });
         let scene_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene bgl"),
-            entries: &[bgl_uniform(0, vf), bgl_texture(1, f), bgl_sampler(2, f, false), bgl_depth(3, f, false), bgl_sampler(4, f, true), bgl_texture(5, f)],
+            entries: &[bgl_uniform(0, vf), bgl_texture(1, f), bgl_sampler(2, f, false), bgl_depth(3, f, false), bgl_sampler(4, f, true), bgl_texture(5, f), bgl_texture(6, f)],
         });
         let caustic_tex = target_texture(device, "caustics", CAUSTIC_SIZE, CAUSTIC_SIZE, wgpu::TextureFormat::Rg16Float, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let shadow_tex = target_texture(device, "shadow", SHADOW_SIZE, SHADOW_SIZE, DEPTH_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let caustic_view = view(&caustic_tex);
         let shadow_view = view(&shadow_tex);
+        use crate::scene::env::bed;
+        let bed_tex = {
+            let mips = crate::fish::texgen::mip_chain(&bed::material(scenery), bed::SIZE, false);
+            texture_rgba8(device, &gpu.queue, "sediment", bed::SIZE, false, &mips)
+        };
         let noise_base = noise_pixels(256);
         let noise_mips = crate::fish::texgen::mip_chain(&noise_base, 256, false);
         let noise_tex = texture_rgba8(device, &gpu.queue, "noise", 256, false, &noise_mips);
@@ -159,7 +177,7 @@ impl Renderer {
             layout: &globals_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals_buf.as_entire_binding() }],
         });
-        let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let scene_group = |globals_buf:&wgpu::Buffer| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene"),
             layout: &scene_bgl,
             entries: &[
@@ -169,8 +187,11 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&shadow_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&samp_shadow) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&view(&noise_tex)) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&view(&bed_tex)) },
             ],
         });
+        let scene_bg=scene_group(&globals_buf);
+        let previews=previews::Habitats::new(device,scene_group);
 
         crate::sys::memory_mark("  çizici: ortak dokular", "  renderer: shared textures");
         // --- Bayrak atlası ve baloncuklar -----------------------------------
@@ -256,6 +277,12 @@ impl Renderer {
                 alpha_to_coverage: false,
             },
         );
+        let scenery_motion=pipeline(device,PipeDesc{
+            label:"Animated reef motion", layout:&scene_layout,module:&env_mod,
+            vs:"vs_motion",fs:Some("fs_motion"),buffers:&scene_buffers,
+            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
+            depth:Some(depth_state(false,wgpu::CompareFunction::Equal)),samples:SAMPLES,alpha_to_coverage:false,
+        });
         let scenery_shadow_pl = pipeline(
             device,
             PipeDesc {
@@ -362,10 +389,23 @@ impl Renderer {
             entries: &[bgl_texture(0, f), bgl_depth(1, f, true), bgl_texture(2, f), bgl_sampler(3, f, false)],
         });
         let post_layout = layout("post", &[&scene_bgl, &post_bgl]);
+        let camera_motion=pipeline(device,PipeDesc{label:"Reef reprojection",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_camera_motion"),buffers:&[],
+            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],depth:None,samples:SAMPLES,alpha_to_coverage:false});
         let inputs=pipeline(device,PipeDesc{label:"Neural inputs",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_input"),buffers:&[],
             targets:&[color_target(wgpu::TextureFormat::Rgba8Unorm,None),color_target(wgpu::TextureFormat::R32Float,None)],depth:None,samples:1,alpha_to_coverage:false});
-        let display=pipeline(device,PipeDesc{label:"Native UI composite",layout:&bloom_layout,module:&bloom_mod,vs:"vs_bloom",fs:Some("fs_display"),buffers:&[],
+        let display=pipeline(device,PipeDesc{label:"Native UI composite",layout:&bloom_layout,module:&bloom_mod,vs:"vs_display",fs:Some("fs_display"),buffers:&[],
             targets:&[color_target(out_format,None)],depth:None,samples:1,alpha_to_coverage:false});
+        let flow_bgl=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor{
+            label:Some("Raster motion"),entries:&[bgl_texture(0,f)]});
+        let flow_layout=device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor{
+            label:Some("Scale flow"),bind_group_layouts:&[&flow_bgl],push_constant_ranges:&[]});
+        let flow_wgsl=shader(device,"Scale flow",&[include_str!("shaders/flow.wgsl")]);
+        let reduce_pl=pipeline(device,PipeDesc{
+            label:"Transfer velocity",layout:&flow_layout,module:&flow_wgsl,
+            vs:"vs",fs:Some("fs"),buffers:&[],
+            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
+            depth:None,samples:1,alpha_to_coverage:false,
+        });
         let post_pl = pipeline(
             device,
             PipeDesc {
@@ -396,6 +436,7 @@ impl Renderer {
         gpu.queue.submit(std::iter::empty());
         device.poll(wgpu::Maintain::Wait);
         crate::sys::memory_mark("  çizici: sahne geometrisi", "  renderer: scene geometry");
+        let visitors=super::visitors::Visitors::new(device,&scene_bgl,&globals_bgl);
         let fish = FishDraw::new(gpu, assets, &scene_bgl, &globals_bgl);
         crate::sys::memory_mark("  çizici: balık dokuları", "  renderer: fish textures");
         let ui = UiGpu::new(gpu, out_format, &flags_view);
@@ -408,7 +449,7 @@ impl Renderer {
             out: (w.max(8), h.max(8)),
             globals_buf,
             globals_bg,
-            scene_bg,
+            scene_bg, previews,
             caustic_view,
             shadow_view,
             post_bgl,
@@ -417,6 +458,7 @@ impl Renderer {
             targets,
             caustic_pl,
             background_pl,
+            scenery_motion,
             scenery_pl,
             scenery_shadow_pl,
             surface_pl,
@@ -426,18 +468,21 @@ impl Renderer {
             bright_pl,
             down_pl,
             up_pl,
-            post_pl,inputs,display,
+            reduce_pl,reduced:None,
+            post_pl,inputs,display,camera_motion,
             scenery_vb,
             scenery_ib,
-            scenery_count: scenery.idx.len() as u32,
+            gardens:scenery.gardens.clone(),
             bare_count: scenery.bare_indices,
             floor_count: scenery.floor_indices,
+            floors: scenery.floors.clone(),
             surface_vb,
             snow_vb,
             bubbles: DynBuffer::new(device, "bubbles", 32 * 256),
             bubble_count: 0,
             bubble_bg,
             flags_tex,
+            visitors,
             fish,
             ui,
         }
@@ -512,13 +557,23 @@ impl Renderer {
     }
 
     /// Bütün geçişleri kodlar; çağıran isterse ekleme yapıp gönderir.
+    fn draw_seabed(&self,pass:&mut wgpu::RenderPass<'_>,g:&Globals){
+        pass.draw_indexed(self.floors[(g.cam_right[3] as usize).min(6)].clone(),0,0..1);
+        pass.draw_indexed(self.floor_count..self.bare_count,0,0..1);
+    }
+    fn draw_garden(&self,pass:&mut wgpu::RenderPass<'_>,g:&Globals){
+        if g.cam_up[3]>0. {
+            pass.draw_indexed(self.gardens[(g.cam_right[3] as usize).min(6)].clone(),0,0..1);
+        }
+    }
     pub fn encode(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>, out: &wgpu::TextureView, rt:Option<&crate::rtx::Images>) -> wgpu::CommandEncoder {
-        let visible_indices = if frame.globals.cam_up[3] > 0.0 { self.scenery_count } else { self.bare_count };
+        let visible_indices=self.bare_count;
         gpu.queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&frame.globals));
         self.fish.upload(gpu, frame.fish);
         self.bubble_count = frame.bubbles.len() as u32;
         self.bubbles.write(&gpu.device, &gpu.queue, bytemuck::cast_slice(frame.bubbles));
         let has_ui = painter.is_some();
+        let preview=painter.as_ref().and_then(|p|p.preview_hour.map(|h|(h,p.preview_all)));
         if let Some(p) = painter {
             self.ui.upload(gpu, p, self.out.0, self.out.1);
         }
@@ -546,8 +601,13 @@ impl Renderer {
             pass.set_pipeline(&self.scenery_shadow_pl);
             pass.set_vertex_buffer(0, self.scenery_vb.slice(..));
             pass.set_index_buffer(self.scenery_ib.slice(..), wgpu::IndexFormat::Uint32);
+            // Only the stones and shells cast onto the receiving sand.
+            let bed = &self.floors[(frame.globals.cam_right[3] as usize).min(6)];
+            pass.draw_indexed(bed.start + crate::scene::env::FLOOR_SURFACE_INDICES..bed.end, 0, 0..1);
             pass.draw_indexed(self.floor_count..visible_indices, 0, 0..1);
+            self.draw_garden(&mut pass,&frame.globals);
             self.fish.draw(&mut pass, true);
+            self.visitors.draw(&mut pass,&frame.globals,true);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -572,9 +632,11 @@ impl Renderer {
             pass.set_pipeline(&self.scenery_pl);
             pass.set_vertex_buffer(0, self.scenery_vb.slice(..));
             pass.set_index_buffer(self.scenery_ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..visible_indices, 0, 0..1);
+            self.draw_seabed(&mut pass,&frame.globals);
+            self.draw_garden(&mut pass,&frame.globals);
 
             self.fish.draw(&mut pass, false);
+            self.visitors.draw(&mut pass,&frame.globals,false);
 
             pass.set_pipeline(&self.surface_pl);
             pass.set_vertex_buffer(0, self.surface_vb.slice(..));
@@ -596,6 +658,9 @@ impl Renderer {
                 pass.draw(0..6, 0..self.bubble_count);
             }
         }
+        if let Some((hour,all))=preview {
+            self.habitats(gpu,&mut enc,&frame.globals,hour,all,visible_indices);
+        }
         // Bloom: küçült, sonra toplayarak büyüt.
         for i in 0..BLOOM_LEVELS {
             let mut pass = fullscreen_pass(&mut enc, "bloom down", &self.targets.bloom[i], true);
@@ -611,21 +676,59 @@ impl Renderer {
         }
         {
             if let Some(rt)=rt{
-                let m=view(&rt.motion);
-                let ms=view(&rt.motion_ms);
+                let size=self.size();
+                if size!=(rt.motion.width(),rt.motion.height()) {
+                    if self.reduced.as_ref().is_none_or(|r|r.size!=size) {
+                        let (w,h)=size;
+                        let fmt=wgpu::TextureFormat::Rg16Float;
+                        let att=wgpu::TextureUsages::RENDER_ATTACHMENT;
+                        let ms=view(&target_texture(&gpu.device,"Raster flow AA",w,h,fmt,SAMPLES,att));
+                        let flow=view(&target_texture(&gpu.device,"Raster flow",w,h,fmt,1,att|wgpu::TextureUsages::TEXTURE_BINDING));
+                        let source=gpu.device.create_bind_group(&wgpu::BindGroupDescriptor{
+                            label:Some("Raster flow"),layout:&self.reduce_pl.get_bind_group_layout(0),
+                            entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&flow)}]});
+                        self.reduced=Some(ReducedFlow{size,ms,flow,source});
+                    }
+                }else{self.reduced=None;}
+                let output_flow=view(&rt.motion);
+                let output_ms=view(&rt.motion_ms);
+                let (m,ms)=self.reduced.as_ref().map_or((&output_flow,&output_ms),|r|(&r.flow,&r.ms));
                 let d=view(&rt.depth);
                 let store=wgpu::Operations{load:wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),store:wgpu::StoreOp::Store};
+                // Seed the MSAA buffer with camera motion, then replace visible fish samples
+                // and blend the transparent bells on top. Depth is sampled only in this pass.
+                {
+                    let mut pass=enc.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("Camera velocity"),
+                        color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:ms,resolve_target:None,ops:store})],
+                        depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None});
+                    pass.set_pipeline(&self.camera_motion);
+                    pass.set_bind_group(0,&self.scene_bg,&[]);
+                    pass.set_bind_group(1,&self.targets.post_bg,&[]);
+                    pass.draw(0..3,0..1);
+                }
                 let mut pass=enc.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("Visible fish velocity"),
-                    color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:&ms,resolve_target:Some(&m),ops:store})],
+                    color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:ms,resolve_target:Some(m),ops:wgpu::Operations{load:wgpu::LoadOp::Load,..store}})],
                     depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment{view:&self.targets.depth_ms,depth_ops:Some(wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}),stencil_ops:None}),
                     timestamp_writes:None,occlusion_query_set:None});
                 pass.set_bind_group(0,&self.scene_bg,&[]);
+                pass.set_pipeline(&self.scenery_motion);
+                pass.set_vertex_buffer(0,self.scenery_vb.slice(..));
+                pass.set_index_buffer(self.scenery_ib.slice(..),wgpu::IndexFormat::Uint32);
+                self.draw_seabed(&mut pass,&frame.globals);
+                self.draw_garden(&mut pass,&frame.globals);
                 self.fish.motion(&mut pass);
+                self.visitors.motion(&mut pass,&frame.globals);
                 if frame.globals.deep[0]>0.{
                     pass.set_pipeline(&self.jelly_motion);
                     pass.draw(0..6*CELLS,0..4);
                 }
                 drop(pass);
+                if let Some(r)=&self.reduced {
+                    let mut pass=fullscreen_pass(&mut enc,"Scale motion",&output_flow,true);
+                    pass.set_pipeline(&self.reduce_pl);
+                    pass.set_bind_group(0,&r.source,&[]);
+                    pass.draw(0..3,0..1);
+                }
                 let mut pass=enc.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("Post and device depth"),
                     color_attachments:&[out,&d].map(|v|Some(wgpu::RenderPassColorAttachment{view:v,resolve_target:None,ops:store})),
                     depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None});
@@ -655,11 +758,11 @@ impl Renderer {
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("Reconstruction"),layout:&self.bloom_bgl,
           entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&view(input))},wgpu::BindGroupEntry{binding:1,resource:wgpu::BindingResource::Sampler(&self.samp_clamp)}]})
     }
-    pub fn composite(&self,gpu:&Gpu,b:&wgpu::BindGroup,output:&wgpu::Texture,clean:&wgpu::Texture){
+    pub fn composite(&self,gpu:&Gpu,b:&wgpu::BindGroup,output:&wgpu::Texture,clean:&wgpu::Texture,sharp:u32){
         let mut enc=gpu.device.create_command_encoder(&Default::default());
         let dest=view(output);
         let mut pass=fullscreen_pass(&mut enc,"HUD",&dest,true);
-        pass.set_pipeline(&self.display);pass.set_bind_group(0,b,&[]);pass.draw(0..3,0..1);
+        pass.set_pipeline(&self.display);pass.set_bind_group(0,b,&[]);pass.draw(0..3,sharp..sharp+1);
         drop(pass);
         enc.copy_texture_to_texture(output.as_image_copy(),clean.as_image_copy(),output.size());
         let mut pass=fullscreen_pass(&mut enc,"Dock",&dest,false);
@@ -672,14 +775,15 @@ impl Renderer {
     }
 
     /// Ekran dışı bir dokuya çizip RGBA8 (sRGB) piksel olarak geri okur.
-    pub fn render_to_image(&mut self, gpu: &Gpu, frame: &Frame, painter: Option<&mut Painter>) -> Vec<u8> {
+    pub fn render_to_image(&mut self, gpu: &Gpu, frame: &Frame, mut painter: Option<&mut Painter>) -> Vec<u8> {
         let (w, h) = self.out;
         let tex = target_texture(&gpu.device, "shot", w, h, self.out_format, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        if let Some(p)=painter.as_deref_mut(){p.preview_all=true;}
         let enc = self.encode(gpu, frame, painter, &view(&tex),None);
         self.readback(gpu,enc,&tex)
     }
     pub fn readback(&self,gpu:&Gpu,mut enc:wgpu::CommandEncoder,tex:&wgpu::Texture)->Vec<u8>{
-        let (w,h)=self.out;
+        let (w,h)=(tex.width(),tex.height());
         let row = (w * 4).div_ceil(256) * 256;
         let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shot readback"),
@@ -697,11 +801,13 @@ impl Renderer {
         slice.map_async(wgpu::MapMode::Read, |_| {});
         gpu.device.poll(wgpu::Maintain::Wait);
         let data = slice.get_mapped_range();
-        let bgra = matches!(self.out_format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        let bgra = matches!(tex.format(), wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
         let mut out = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h {
             let line = &data[(y * row) as usize..(y * row + w * 4) as usize];
-            if bgra {
+            if matches!(tex.format(), wgpu::TextureFormat::R32Float | wgpu::TextureFormat::Rg16Float) {
+                out.extend_from_slice(line);
+            } else if bgra {
                 for p in line.chunks_exact(4) {
                     out.extend_from_slice(&[p[2], p[1], p[0], 255]);
                 }

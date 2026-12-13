@@ -2,11 +2,13 @@
 //!
 //! Model uzayı: +X burun yönü, +Y yukarı, +Z balığın sağı. Gövde boyu 1 birimdir.
 
+mod anatomy;
+mod giants;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
 use super::species::*;
-use crate::util::{lerp, PI, TAU};
+use crate::util::{lerp, smoothstep, PI, TAU};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -159,6 +161,7 @@ impl Builder {
 // --- Üretim -------------------------------------------------------------------
 
 pub fn generate(sp: &Species) -> FishMesh {
+    if matches!(sp.id, SpeciesId::Orca | SpeciesId::Megalodon | SpeciesId::Shark) { return giants::generate(sp); }
     if sp.id == SpeciesId::Manta {
         return manta(sp);
     }
@@ -213,35 +216,123 @@ fn contour(sp:&Species,u:f32,theta:f32)->Vec3 {
     p
 }
 
+/// The lips share their resting edge. The lining unfolds only when the fish
+/// takes food, leaving the original profile and shadow intact while cruising.
+fn oral_lining(out: &mut Builder, pairs: &[(u32, u32)]) {
+    const ROWS: [(f32, f32); 11] = [
+        (0., 0.), (0.04, 0.024), (0.085, 0.12), (0.16, 0.39),
+        (0.31, 0.81), (0.5, 1.), (0.69, 0.81), (0.84, 0.39),
+        (0.915, 0.12), (0.96, 0.024), (1., 0.),
+    ];
+    let first = out.verts.len() as u32;
+    for &(top, bottom) in pairs {
+        let a = out.verts[top as usize];
+        let b = out.verts[bottom as usize];
+        let fold = smoothstep(0., 0.25, a.flex - b.flex);
+        for (t, inset) in ROWS {
+            let mut v = a;
+            v.part = PART_MOUTH;
+            v.flex = if t == 1. { b.flex } else { lerp(a.flex, b.flex, t) };
+            v.aux = [inset * fold, t, a.aux[2]];
+            out.verts.push(v);
+        }
+    }
+    out.grid(first, pairs.len() as u32 - 1, ROWS.len() as u32 - 1);
+}
+
 fn body(sp: &Species, out: &mut Builder) {
     let bs = &sp.body;
     let detailed = sp.id != SpeciesId::Sardine;
     let ns = if detailed { 86 } else { bs.stations as usize };
     let nr = if detailed { 36 } else { bs.ring as usize };
     let base = out.verts.len() as u32;
+    let (hinge, y0, slope) = lip_line(sp.id);
+    let shark = sp.id == SpeciesId::Shark;
+    let start = if shark { (0..ns).find(|&i| station_u(i, ns) >= 0.082).unwrap() } else { 0 };
+    let end = (start..ns).find(|&i| station_u(i, ns) >= hinge).unwrap();
+    let cut = if shark { nr / 3 + 2 } else { nr / 4 + usize::from(detailed) };
+    let (raise, drop) = match sp.id {
+        SpeciesId::Shark => (0., 0.77),
+        SpeciesId::Whale => (0.025, 0.32),
+        SpeciesId::Grouper => (0.13, 0.66),
+        SpeciesId::YellowTang | SpeciesId::Idol => (0.14, 0.56),
+        _ => (0.12, 0.62),
+    };
+    // Each side has a ring vertex on the exact painted lip line. The lower
+    // surface gets an independent copy there. Shark mouths begin under the snout.
+    let mut lower = Vec::new();
     for i in 0..ns {
         let u = station_u(i, ns);
+        let weight = smoothstep(hinge, lerp(station_u(start, ns), hinge, 0.45), u);
+        let seam = (y0 + slope * u).clamp(-0.89, 0.5).acos();
+        let align = smoothstep(hinge + 0.058, hinge, u);
         for j in 0..nr {
-            let theta = TAU * j as f32 / nr as f32;
+            let k = j.min(nr - j);
+            let side = if k <= cut {
+                seam * k as f32 / cut as f32
+            } else {
+                lerp(seam, PI, (k - cut) as f32 / (nr / 2 - cut) as f32)
+            };
+            let angle = lerp(TAU * k as f32 / nr as f32, side, align);
+            let theta = if j <= nr / 2 { angle } else { -angle };
             let p = contour(sp,u,theta);
             let e=0.001;
             let along = contour(sp,(u+e).min(1.0),theta)-contour(sp,(u-e).max(0.0),theta);
             let around = contour(sp,u,theta+e)-contour(sp,u,theta-e);
             let n = along.cross(around).try_normalize().unwrap_or(Vec3::X);
-            let v = if j <= nr / 2 { 2.0 * j as f32 / nr as f32 } else { 2.0 * (nr - j) as f32 / nr as f32 };
-            out.push(p, n, body_uv(u, v), PART_BODY, 0.0, [u, v, 0.0]);
+            let v = angle / PI;
+            let upper = raise * weight * smoothstep(sp.eye.u * 0.74, 0., u);
+            out.push(p, n, body_uv(u, v), PART_BODY, upper, [u, v, 0.5 - hinge]);
         }
     }
+    let index = |i: usize, j: usize| base + (i * nr + j % nr) as u32;
+    for i in start..=end {
+        let u = station_u(i, ns);
+        let flex = -drop * smoothstep(hinge, lerp(station_u(start, ns), hinge, 0.45), u);
+        for j in cut..=nr-cut {
+            let original = index(i, j);
+            let mut v = out.verts[original as usize];
+            v.flex = flex;
+            let idx = if j == cut || j == nr-cut || i == start {
+                out.verts.push(v);
+                out.verts.len() as u32 - 1
+            } else {
+                out.verts[original as usize] = v;
+                original
+            };
+            lower.push(idx);
+        }
+    }
+    let jaw = |i: usize, j: usize| lower[(i - start) * (nr - 2 * cut + 1) + j - cut];
     for i in 0..ns - 1 {
         for j in 0..nr {
-            let a = base + (i * nr + j) as u32;
-            let bq = base + (i * nr + (j + 1) % nr) as u32;
-            let c = base + ((i + 1) * nr + j) as u32;
-            let d = base + ((i + 1) * nr + (j + 1) % nr) as u32;
-            out.tri(a, c, bq);
-            out.tri(bq, c, d);
+            let at = |row, col| if (start..end).contains(&i) && (cut..nr-cut).contains(&j) {
+                jaw(row, col)
+            } else {
+                index(row, col)
+            };
+            out.tri(at(i, j), at(i + 1, j), at(i, j + 1));
+            out.tri(at(i, j + 1), at(i + 1, j), at(i + 1, j + 1));
         }
     }
+    let edge = |i, j| (index(i,j), jaw(i,j));
+    let mut lips: Vec<_> = (start..=end).rev().map(|i| edge(i,cut)).collect();
+    if shark {
+        lips.extend((cut+1..nr-cut).map(|j| edge(start,j)));
+    } else {
+        // Close blunt snouts with two separate caps that travel with each jaw.
+        for j in nr-cut+1..nr+cut {
+            out.tri_facing(index(0,nr-cut), index(0,j), index(0,j+1), Vec3::X);
+        }
+        for j in cut+1..nr-cut {
+            out.tri_facing(jaw(0,cut), jaw(0,j), jaw(0,j+1), Vec3::X);
+        }
+    }
+    lips.extend((start..=end).map(|i| edge(i,nr-cut)));
+    oral_lining(out, &lips);
+    let chin = out.verts[lips[lips.len() / 2].1 as usize];
+    anatomy::tongue(sp, out, Vec3::from_array(chin.pos), 0.5 - hinge, drop);
+    anatomy::opercula(sp, out);
     // Kuyruk sapının ucunu kapat.
     let tail = Vec3::new(-0.5, (bs.dorsal.eval(1.0) - bs.ventral.eval(1.0)) * 0.5, 0.0);
     let center = out.push(tail, -Vec3::X, body_uv(1.0, 0.5), PART_BODY, 0.0, [1.0, 0.5, 0.0]);
@@ -450,6 +541,7 @@ fn manta(sp: &Species) -> FishMesh {
     let mut out = Builder::default();
     let (nt, nc) = (30u32, 18u32);
     for side in [1.0f32, -1.0] {
+        let upper = out.verts.len() as u32;
         for top in [true, false] {
             let base = out.verts.len() as u32;
             for it in 0..=nt {
@@ -460,9 +552,15 @@ fn manta(sp: &Species) -> FishMesh {
                     let c = lerp(cl, cl * cl * (3.0 - 2.0 * cl), 0.6);
                     let mut p = manta_surface(t, c, top);
                     p.z *= side;
+                    // The ram-feeding mouth sits between the cephalic lobes.
+                    let strength = smoothstep(0.075, 0.035, t) * smoothstep(0.11, 0.0, c);
+                    let flex = if top { 0.18 } else { -0.34 } * strength;
+                    if ic == 0 {
+                        p.y = 0.003 + 0.03 * t * t;
+                    }
                     let half = if top { 0.0 } else { 0.5 };
                     let uv = body_uv(half + t * 0.5, c);
-                    out.push(p, Vec3::Y, uv, PART_BODY, t, [t, c, if top { 0.0 } else { 1.0 }]);
+                    out.push(p, Vec3::Y, uv, PART_BODY, flex, [t, c, 0.33]);
                 }
             }
             out.grid_normals(base, nt, nc);
@@ -485,7 +583,16 @@ fn manta(sp: &Species) -> FishMesh {
                 }
             }
         }
+        let lower = upper + (nt + 1) * (nc + 1);
+        let lips: Vec<_> = (0..=nt)
+            .map(|it| it * (nc + 1))
+            .map(|j| (upper + j, lower + j))
+            .take_while(|(a, _)| out.verts[*a as usize].aux[0] < 0.10)
+            .collect();
+        oral_lining(&mut out, &lips);
     }
+    anatomy::tongue(sp, &mut out, Vec3::new(manta_le(0.), 0.003, 0.), 0.33, 0.34);
+    anatomy::manta_slits(&mut out);
     // İnce kamçı kuyruk.
     let base = out.verts.len() as u32;
     let (ns, nr) = (10u32, 6u32);
@@ -519,6 +626,23 @@ fn manta(sp: &Species) -> FishMesh {
     finish(out, [0.0, 0.0, 0.0, 0.0])
 }
 
+/// These species share the original feeding rig. Orca and megalodon use
+/// separate jaw, tooth and lining geometry tested in the giants module.
+#[cfg(test)]
+pub(crate) const FEEDING_SPECIES: [SpeciesId; 11] = [
+    SpeciesId::Sardine,
+    SpeciesId::Bream,
+    SpeciesId::Clown,
+    SpeciesId::BlueTang,
+    SpeciesId::YellowTang,
+    SpeciesId::Idol,
+    SpeciesId::Bonito,
+    SpeciesId::Grouper,
+    SpeciesId::Shark,
+    SpeciesId::Whale,
+    SpeciesId::Manta,
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,6 +663,26 @@ mod tests {
                 assert!(v.uv[0] >= 0.0 && v.uv[0] <= 1.0 && v.uv[1] >= 0.0 && v.uv[1] <= 1.0);
             }
             assert!(m.radius > 0.4 && m.radius < 2.0, "{:?}: yarıçap {}", id, m.radius);
+        }
+    }
+
+    #[test]
+    fn mouth_lining_edges_follow_the_skin() {
+        for id in FEEDING_SPECIES {
+            let mesh = generate(&species(id));
+            let skin = |v: &&FishVertex| v.part == PART_BODY;
+            let mut jaws = mesh.verts.iter().filter(skin);
+            assert!(jaws.any(|v| v.flex < -0.25), "{id:?} needs a hinged lower jaw");
+            let lining = mesh.verts.iter().filter(|v| v.part == PART_MOUTH);
+            assert!(lining.clone().any(|v| v.aux[0] > 0.75), "{id:?} needs a recessed mouth");
+            for rim in lining.filter(|v| matches!(v.aux[1], 0.0 | 1.0)) {
+                // Position, pivot and angular displacement together determine each
+                // lip's trajectory in all three passes, including previous poses.
+                assert_eq!(rim.aux[0], 0.);
+                assert!(mesh.verts.iter().filter(skin).any(|v|
+                    v.pos == rim.pos && v.aux[2] == rim.aux[2] && v.flex == rim.flex
+                ), "{id:?} has a detached lip");
+            }
         }
     }
 

@@ -7,7 +7,7 @@ use crate::gfx::fishdraw::FishInstance;
 use crate::gfx::renderer::{BubbleInstance, Frame, Renderer};
 use crate::gfx::ui::Painter;
 use crate::gfx::{Globals, Gpu};
-use crate::fish::species::SpeciesId;
+use crate::fish::species::{SpeciesId, ALL_SPECIES};
 use crate::hud::{self, Hud, Labels, ToastKind};
 use crate::lang::{self, Msg};
 use crate::scene::env::floor_height;
@@ -23,6 +23,8 @@ use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    pub extras:crate::tune::studio::Extras,
+    pub layout:crate::tune::Layout,
     pub tune:crate::tune::Tune,
     pub tab:usize,
     pub studio: scene::Studio,
@@ -74,6 +76,68 @@ pub fn default_scale(w: u32, h: u32) -> f32 {
     (2_800_000.0 / pixels).sqrt().clamp(0.5, 1.0)
 }
 
+/// Only the previous deformation and transform are needed by the velocity pass.
+#[derive(Clone, Copy)]
+struct Pose {
+    transform: [[f32; 4]; 4],
+    bite: f32,
+    gill:f32,
+    species: SpeciesId,
+    generation: bool,
+}
+
+#[derive(Default)]
+struct PoseHistory {
+    poses: HashMap<u64, Pose>,
+    generation: bool,
+}
+
+impl PoseHistory {
+    fn update(&mut self, lists: &mut [Vec<FishInstance>], visible: impl Iterator<Item = (u32, SpeciesId)>) {
+        // Reuse the same slots as fish move. Only scan for stale entries when a fish
+        // actually disappeared, including changes to visibility and the lanternfish.
+        self.generation = !self.generation;
+        let mut indices = [0; ALL_SPECIES.len()];
+        let mut count = 0;
+        let mut track = |id, species, f: &mut FishInstance| {
+            let current = Pose {
+                transform: [f.m0, f.m1, f.m2, f.swim],
+                bite: f.bite[0],
+                gill:f.life[0],
+                species,
+                generation: self.generation,
+            };
+            // Inserting into a full table can grow it even when replacing an
+            // existing key. Update resident poses directly on the steady path.
+            let previous = if let Some(slot) = self.poses.get_mut(&id) {
+                let old = std::mem::replace(slot, current);
+                if old.species == species { old } else { current }
+            } else {
+                self.poses.insert(id, current);
+                current
+            };
+            f.last = previous.transform;
+            f.bite[1] = previous.bite;
+            f.life[1] = previous.gill;
+            count += 1;
+        };
+        for (id, species) in visible {
+            let i = species.index();
+            track(u64::from(id), species, &mut lists[i][indices[i]]);
+            indices[i] += 1;
+        }
+        // Lanterns and the optional last cleaner follow process sardines, outside u32 IDs.
+        let i = SpeciesId::Sardine.index();
+        for (k, f) in lists[i][indices[i]..].iter_mut().enumerate() {
+            let slot=if f.tint[3]==-2. {32}else{k as u64};
+            track(u64::MAX-slot,SpeciesId::Sardine,f);
+        }
+        if self.poses.len() > count {
+            self.poses.retain(|_, pose| pose.generation == self.generation);
+        }
+    }
+}
+
 pub struct Core {
     pub studio: scene::Studio,
     pub gpu: Gpu,
@@ -99,7 +163,8 @@ pub struct Core {
     /// Dondurulmuşken zaman ilerlemez (duvar kâğıdı öz sınaması için).
     pub frozen: bool,
     pub render_scale: f32,
-    pub history:HashMap<u32, FishInstance>,
+    last_swim_time: Option<f32>,
+    history: PoseHistory,
     pub lists: Vec<Vec<FishInstance>>,
     pub bubbles: Vec<BubbleInstance>,
     known: HashMap<String, String>,
@@ -124,10 +189,15 @@ impl Core {
         sys::memory_mark("üretim verisi bırakıldı", "generation data released");
         let render_scale = opts.scale.unwrap_or_else(|| default_scale(w, h));
         renderer.resize(&gpu, w, h, render_scale);
-        let world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, obstacles, anemone);
+        let mut world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, obstacles, anemone);
+        world.giant_scale = opts.tune.factor(crate::tune::GIANTS);
+        world.giant_kind = opts.tune.0[crate::tune::GIANT_KIND];
         let mut hud = Hud::new();
+        hud.dock.floating.layout=opts.layout;
         hud.dock.tune=opts.tune;
         hud.dock.tab=opts.tab;
+        hud.dock.window=(w,h);
+        hud.dock.restore_extras(&opts.extras);
         hud.labels = opts.labels;
         hud.panel = opts.panel;
         if !opts.help {
@@ -138,7 +208,7 @@ impl Core {
         let painter = Painter::new();
         sys::memory_mark("yazı tipleri", "fonts");
         Core {
-            history:HashMap::new(),
+            history: PoseHistory::default(),
             gpu,
             renderer,
             painter,
@@ -157,6 +227,7 @@ impl Core {
             hud_area: None,
             frozen: false,
             render_scale,
+            last_swim_time: None,
             lists: Vec::new(),
             bubbles: Vec::new(),
             known: HashMap::new(),
@@ -207,6 +278,11 @@ impl Core {
             Some(i) => TIMES[i].0,
             None => self.hour_fixed.unwrap_or_else(sys::local_hour),
         }
+    }
+
+    pub(crate) fn recall_time(&mut self, tod:Option<usize>){
+        self.hour_fixed=None;
+        self.tod=tod;
     }
 
     pub fn tod(&self) -> Option<usize> {
@@ -266,7 +342,7 @@ impl Core {
 
     pub fn camera(&self) -> Camera {
         let (w, h) = self.out_size();
-        Camera::new(w as f32 / h as f32, self.time)
+        self.hud.dock.director.view(self.hud.dock.camera,w as f32/h as f32,self.time)
     }
 
     /// Anahtarı verilen programın balığının ekrandaki yeri (ör. "chrome").
@@ -305,8 +381,8 @@ impl Core {
         self.world.apply_snapshot(snap);
         // Çalışırken büyüyüp balinaya dönüşen program bildirilir (veri kaynağı değişirken değil).
         for (key, species) in std::mem::take(&mut self.world.evolved) {
-            if let (true, SpeciesId::Whale, Some(name)) = (primed, species, self.known.get(&key)) {
-                let text = lang::fill(self.hud.t(Msg::BecameWhale), &[name]);
+            if let (true, true, Some(name)) = (primed, species.whale_class(), self.known.get(&key)) {
+                let text = if species.giant(){format!("{name}  ·  {}",self.hud.t(species.name()))}else{lang::fill(self.hud.t(Msg::BecameWhale), &[name])};
                 self.hud.toast(text, ToastKind::Grew);
             }
         }
@@ -347,9 +423,14 @@ impl Core {
         if self.frozen {
             return;
         }
+        self.world.set_hour(self.hour());
         let dt = dt.clamp(0.0, 0.1);
         self.world.fish_scale=self.hud.dock.tune.factor(crate::tune::FISH);
+        self.world.giant_scale=self.hud.dock.tune.factor(crate::tune::GIANTS);
+        self.world.giant_kind=self.hud.dock.tune.0[crate::tune::GIANT_KIND];
+        self.world.show_lanterns(self.studio.life);
         self.world.density=self.hud.dock.tune.0[crate::tune::DENSITY];
+        self.world.apply_creatures(&mut self.hud.dock.creatures);
         self.world.flags_size=self.hud.dock.tune.factor(crate::tune::FLAGS);
         self.time += dt as f64;
         self.drift += dt as f64 * (0.0035 + 0.012 * self.world.current() as f64);
@@ -400,61 +481,63 @@ impl Core {
         }
     }
 
-    pub fn build(&mut self) -> Globals {
-        let (ow, oh) = self.out_size();
-        let (iw, ih) = self.renderer.size();
-        let cam = self.camera();
-        let hour = self.hour();
+    /// Stills use the same lighting and wildlife as the live view without
+    /// advancing animation history or changing the dock's hit regions.
+    pub(crate) fn scene_globals(&self, cam: &Camera, hour: f32, (iw, ih): (u32, u32)) -> Globals {
         let look = scene::look_for(hour, self.world.turbidity(), self.studio);
         // Gölgelendiriciler tek duyarlıklı çalışır; zaman, duyarlığın yettiği bir aralıkta sarılır.
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
-        let mut globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
+        let mut globals = scene::globals(cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
         use crate::tune::*;
         let t=self.hud.dock.tune;
-        self.hud.dock.rendered=(iw,ih);
+        let prev=self.last_swim_time.filter(|t|(0.0..=0.18).contains(&(shader_time-*t))).unwrap_or(shader_time);
+        globals.ocean=[t.0[WRECK] as f32,t.0[VISITORS] as f32,t.0[PREHISTORY] as f32,prev];
+        self.hud.dock.creatures.style_visitors(&mut globals);
+        if let Some(f)=self.world.fish.iter().filter(|f|f.species.whale_class() && f.visible(self.world.density))
+            .min_by(|a,b|a.pos.y.total_cmp(&b.pos.y)) {
+            globals.wake=[f.pos.x,f.pos.y,f.pos.z,f.shown_len(self.world.fish_scale)*if f.fwd.x<0.{-1.}else{1.}];
+        }
         globals.misc[3]*=t.factor(LIGHT);
         for i in 0..3{globals.absorb[i]*=t.factor(HAZE);}
         globals.absorb[3]*=t.factor(GLOW);
+        globals.coral=self.hud.dock.glows.uniforms(self.studio.reef,if self.studio.glow{t.factor(GLOW)}else{0.});
         globals.misc[2]*=t.factor(RAYS);
         globals.deep[1]=t.factor(JELLY);
         globals.deep[2]=t.factor(BLOOM);
         globals.deep[3]=t.factor(SHARP);
+        globals
+    }
+
+    pub fn build(&mut self) -> Globals {
+        let (ow, oh) = self.out_size();
+        let cam = self.camera();
+        let hour = self.hour();
+        let size = self.renderer.size();
+        let globals = self.scene_globals(&cam, hour, size);
+        self.last_swim_time = Some(globals.cam_pos[3]);
+        self.hud.dock.rendered = size;
         self.world.fill_fish(&mut self.lists);
-        if self.studio.life {
-            // Small lanternfish cruise on looping paths, independent of process counts.
-            let shoal = &mut self.lists[SpeciesId::Sardine.index()];
-            for i in 0..7 {
-                let k = i as f32;
-                let phase = shader_time * 0.152 + k * 0.158 - 1.25;
-                let pos = glam::Vec3::new(7.6*phase.sin(), -1.52+0.42*(phase*2.0).sin()+0.46*(k*2.4).cos(), 1.15+1.8*phase.cos()+0.25*k.sin());
-                let fwd = glam::Vec3::new(7.6*phase.cos(), 0.84*(phase*2.0).cos(), -1.8*phase.sin());
-                shoal.push(FishInstance::new(pos, fwd, glam::Vec3::Y, (0.90+0.25*(k*3.4).cos())*self.world.fish_scale,
-                    [shader_time*6.1+k,0.78,0.0,shader_time*3.8+k],[0.07,0.28,0.46,-1.0]));
-            }
-        }
         if self.hud.dock.rtx {
-            let mut ids=vec![0usize;self.lists.len()];
-            let mut current=HashMap::new();
-            let mut motion=|f:&mut FishInstance,key:u32|{
-                let prev=self.history.get(&key).copied().unwrap_or(*f);
-                f.last=[prev.m0,prev.m1,prev.m2,prev.swim];current.insert(key,*f);
-            };
-            for fish in self.world.fish.iter().filter(|f|f.visible(self.world.density)){
-                let i=fish.species.index();motion(&mut self.lists[i][ids[i]],fish.id);ids[i]+=1;
-            }
-            let i=SpeciesId::Sardine.index();
-            for (k,f) in self.lists[i].iter_mut().skip(ids[i]).enumerate(){motion(f,u32::MAX-k as u32)}
-            self.history=current;
+            let visible = self.world.fish.iter().filter(|f| f.visible(self.world.density)).map(|f| (f.id, f.species));
+            self.history.update(&mut self.lists, visible);
+        } else if !self.history.poses.is_empty() {
+            self.history.poses.clear();
         }
         self.world.fill_bubbles(&mut self.bubbles);
         self.painter.begin();
+        self.hud.dock.scenes.hour=hour;
+        self.hud.dock.scenes.reef=self.studio.reef;
+        self.hud.dock.scenes.glow=self.studio.glow;
+        self.hud.dock.scenes.garden=self.studio.garden;
+        self.hud.dock.camera.guides(&mut self.painter,ow,oh);
+        let area = self.hud_rect(ow, oh);
         let view = hud::View {
             world: &self.world,
             cam: &cam,
             w: ow as f32,
             h: oh as f32,
-            area: self.hud_rect(ow, oh),
-            scale: self.ui_scale.min((self.hud_rect(ow,oh)[3]-self.hud_rect(ow,oh)[1])/460.).min(ow as f32/328.),
+            area,
+            scale: self.ui_scale.min((area[3] - area[1]) / (if self.wallpaper {595.} else {551.})).min((area[2] - area[0]) / 328.),
             cursor: self.cursor,
             hour,
             tod: self.tod_name(),
@@ -489,6 +572,7 @@ impl Core {
         // Panele yapılan tıklama akvaryuma geçmez.
         if self.hud.over_panel(Some((x, y))) {
             if !right {
+                if !self.wallpaper && self.hud.dock.floating.begin((x,y)) { return; }
                 self.hud.dock.press((x,y));
                 if self.wallpaper { self.hud.dock.drag=None; }
             }
@@ -505,8 +589,87 @@ impl Core {
             self.world.startle(hit(-1.0), 4.0);
             return;
         }
-        let mut p = hit(-1.5);
+        // Use the same visible fish hit test as hover, at its actual depth.
+        let target = self.world.pick(&cam, x, y, w as f32, h as f32);
+        if self.world.feed_lantern(&cam,glam::Vec2::new(x,y),glam::Vec2::new(w as f32,h as f32),target){return;}
+        let depth = target.and_then(|id| self.world.fish_by_id(id)).map_or(-1.5, |f| f.pos.z);
+        let mut p = hit(depth);
         p.y = p.y.min(SURFACE_Y - 0.4).max(floor_height(p.x, p.z) + 0.6);
-        self.world.feed(p);
+        self.world.feed_at(p, target);
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    fn sample(x: f32, bite: f32) -> FishInstance {
+        let mut f = FishInstance::new(glam::Vec3::X * x, glam::Vec3::X, glam::Vec3::Y, 1., [x; 4], [1.; 4]);
+        f.bite[0] = bite;
+        f.life[0] = x * 0.125;
+        f
+    }
+
+    #[test]
+    fn process_giants_reset_velocity_and_jaw_on_species_change() {
+        let mut history = PoseHistory::default();
+        let mut lists = vec![Vec::new(); ALL_SPECIES.len()];
+        let orca = SpeciesId::Orca.index();
+        let meg = SpeciesId::Megalodon.index();
+        lists[orca].push(sample(1., 0.1));
+        history.update(&mut lists, [(37,SpeciesId::Orca)].into_iter());
+        lists[orca][0] = sample(2., 0.2);
+        history.update(&mut lists, [(37,SpeciesId::Orca)].into_iter());
+        assert_eq!(lists[orca][0].last[0][3], 1.);
+        assert_eq!(lists[orca][0].bite, [0.2, 0.1]);
+        lists[orca].clear();
+        lists[meg].push(sample(3., 0.3));
+        history.update(&mut lists, [(37,SpeciesId::Megalodon)].into_iter());
+        assert_eq!(lists[meg][0].last[0][3], 3.);
+        assert_eq!(lists[meg][0].bite, [0.3, 0.3]);
+        assert_eq!(history.poses.len(), 1);
+        lists[meg].clear();
+        history.update(&mut lists, std::iter::empty());
+        assert!(history.poses.is_empty());
+    }
+
+    #[test]
+    fn pose_history_stays_with_fish_and_resets_on_return() {
+        let mut history = PoseHistory::default();
+        let mut lists = vec![Vec::new(); ALL_SPECIES.len()];
+        let s = SpeciesId::Sardine;
+        let i = s.index();
+        let a = (42, s);
+        let b = (u32::MAX, s);
+        lists[i] = vec![sample(1., 0.1), sample(2., 0.2), sample(3., 0.3)];
+        history.update(&mut lists, [a, b].into_iter());
+        let capacity = history.poses.capacity();
+        assert_eq!(lists[i][0].bite, [0.1, 0.1]);
+
+        // Two process fish swap order. The third is an independent lanternfish.
+        lists[i] = vec![sample(4., 0.4), sample(5., 0.5), sample(6., 0.6)];
+        history.update(&mut lists, [b, a].into_iter());
+        assert_eq!(lists[i][0].last[0][3], 2.);
+        assert_eq!(lists[i][0].bite, [0.4, 0.2]);
+        assert_eq!(lists[i][0].life[..2], [0.50, 0.25]);
+        assert_eq!(lists[i][1].life[..2], [0.625, 0.125]);
+        assert_eq!(lists[i][1].last[3], [1.; 4]);
+        assert_eq!(lists[i][2].bite, [0.6, 0.3]);
+        assert_eq!(history.poses.capacity(), capacity);
+
+        lists[i].truncate(1);
+        history.update(&mut lists, [b].into_iter());
+        assert_eq!(history.poses.len(), 1);
+        lists[i][0] = sample(7., 0.);
+        history.update(&mut lists, [a].into_iter());
+        assert_eq!(lists[i][0].last[0][3], 7.);
+        assert_eq!(lists[i][0].bite, [0., 0.]);
+
+        lists[i].clear();
+        let j = SpeciesId::Whale.index();
+        lists[j].push(sample(8., 0.8));
+        history.update(&mut lists, [(a.0, SpeciesId::Whale)].into_iter());
+        assert_eq!(lists[j][0].bite, [0.8, 0.8]);
+        assert_eq!(lists[j][0].life[..2], [1., 1.]);
     }
 }

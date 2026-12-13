@@ -1,6 +1,7 @@
 //! Windows-only Streamline presentation path. One native direct queue shared with wgpu.
 //! Each external use restores the state left by wgpu before returning control.
 pub mod dxr;
+mod interpolate;
 use crate::{
     app::Core,
     gfx::{self, renderer::Frame, Gpu},
@@ -8,6 +9,7 @@ use crate::{
     tune::*,
 };
 use glam::Mat4;
+use interpolate::{Interpolator, Output};
 use std::{mem::ManuallyDrop as MD, sync::OnceLock};
 use wgpu::{Texture, TextureFormat as F, TextureUsages as U};
 use windows::{
@@ -22,13 +24,13 @@ use windows::{
 };
 static START: OnceLock<[u32; 7]> = OnceLock::new();
 
-pub fn prepare(t: Tune) {
+pub fn prepare(t: Tune, wallpaper: bool) {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };
     if !dir.join("mfg/MFGUnlocker.dll").is_file() || std::env::args().any(|s| s == "--native") {
         return;
     }
-    if configure(t).is_err() {
+    if configure(t, wallpaper).is_err() {
         return;
     }
     std::env::set_var("RTXMFG_DIAGNOSTIC_STATUS_HEARTBEAT", "1");
@@ -38,10 +40,13 @@ pub fn prepare(t: Tune) {
         let _ = START.set(t.neural());
     }
 }
-fn configure(t: Tune) -> std::io::Result<()> {
+fn configure(t: Tune, wallpaper: bool) -> std::io::Result<()> {
+    // Never stack two generation paths. In wallpaper mode the app paces its own
+    // interpolation, while Streamline still handles SR and the neural renderer.
+    let dynamic = t.0[DYNAMIC] != 0 && !wallpaper;
     let path = std::env::current_exe()?.with_file_name("RTXMFG-Universal.json");
     let mut cfg: serde_json::Value = serde_json::json!({
-       "version":13,"followGame":t.0[DYNAMIC]==0,"mode":if t.0[DYNAMIC]!=0 {"dynamic"} else {"follow"},"dynamicTargetFrameRate":if t.0[DYNAMIC]!=0 {60}else{0},"multiplier":2,
+       "version":13,"followGame":!dynamic,"mode":if dynamic {"dynamic"} else {"follow"},"dynamicTargetFrameRate":if dynamic {60}else{0},"multiplier":2,
        "dlss5":t.0[ENABLE]!=0,"dlss5HookStage":t.0[STAGE],"dlss5DefaultsVersion":3,
        "dlss5ResolutionScale":100,"dlss5ResolutionScaleAuto":false,
        "dlss5OverallIntensity":t.factor(NR),"dlss5StructureIntensity":t.factor(STRUCTURE),"dlss5ToneIntensity":t.factor(TONE),
@@ -97,11 +102,18 @@ impl Images {
             sr_bg: renderer.composite_input(gpu, &output),
             fallback_bg: renderer.composite_input(gpu, &color),
             color,
-            depth: make("Depth", w, h, F::R32Float, 1, U::TEXTURE_BINDING),
-            motion: make("Motion", w, h, F::Rg16Float, 1, U::TEXTURE_BINDING),
+            depth: make("Depth", w, h, F::R32Float, 1, U::TEXTURE_BINDING | U::COPY_SRC),
+            motion: make("Motion", w, h, F::Rg16Float, 1, U::TEXTURE_BINDING | U::COPY_SRC),
             motion_ms: make("Velocity MS", w, h, F::Rg16Float, gfx::SAMPLES, U::empty()),
             output,
-            clean: make("Before UI", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_DST | U::TEXTURE_BINDING),
+            clean: make(
+                "Before UI",
+                ow,
+                oh,
+                F::Bgra8UnormSrgb,
+                1,
+                U::COPY_DST | U::TEXTURE_BINDING | U::COPY_SRC,
+            ),
             screen: make("Present", ow, oh, F::Bgra8UnormSrgb, 1, U::COPY_SRC),
         }
     }
@@ -206,12 +218,16 @@ impl Telemetry {
 }
 pub struct Present {
     device: ID3D12Device,
+    span:Option<dxr::Timer>,
+    sample_fence:u64,
     dxr: Option<dxr::Trace>,
     dxr_failed: bool,
     telemetry: Telemetry,
     swap: IDXGISwapChain3,
     commands: Commands,
     images: Option<Images>,
+    blend: Option<Interpolator>,
+    pub output: Output,
     last: Option<Mat4>,
     last_time: f32,
     frame: u64,
@@ -282,7 +298,9 @@ impl Present {
             let commands = Commands::new(&device, queue).ok()?;
             sl::reflex_mode(1);
             eprintln!("Studio DX12 Streamline ready");
+            let span=device.cast::<ID3D12Device5>().ok().and_then(|d|dxr::Timer::new(&d,&commands).ok());
             Some(Self {
+                span, sample_fence:0,
                 device,
                 dxr: None,
                 dxr_failed: false,
@@ -290,6 +308,8 @@ impl Present {
                 swap,
                 commands,
                 images: None,
+                blend: None,
+                output: Output::default(),
                 last: None,
                 last_time: 0.,
                 frame: 0,
@@ -309,10 +329,23 @@ impl Present {
             self.commands.flush()?;
             sl::resizing();
             self.commands.flush()?;
+            self.blend = None;
+            self.output = Output::default();
             self.images = None;
             self.last = None;
             self.fg = 0;
             self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))
+        }
+    }
+    // Timed demo diagnostic only. No mapped readback during normal playback.
+    pub fn probe(&self, c: &Core, n: u64) {
+        if let Some(im) = &self.images {
+            for (name, tex) in [("depth", &im.depth), ("motion", &im.motion)] {
+                let enc = c.gpu.device.create_command_encoder(&Default::default());
+                let pixels = c.renderer.readback(&c.gpu, enc, tex);
+                eprintln!("probe {name} {}x{}", tex.width(), tex.height());
+                std::fs::write(format!("{name}-{n}.raw"), pixels).unwrap();
+            }
         }
     }
     pub fn shot(&self, c: &Core) -> Option<(u32, u32, Vec<u8>)> {
@@ -321,9 +354,112 @@ impl Present {
         let (w, h) = c.out_size();
         Some((w, h, c.renderer.readback(&c.gpu, enc, &im.screen)))
     }
+    // Reef and garden changes invalidate geometry and temporal color history,
+    // but the presentation interval is still part of the live FPS sample.
+    pub fn cut_scene(&mut self) {
+        if let Some(b)=&mut self.blend {b.reset();}
+        self.last=None;
+    }
     pub fn reset_history(&mut self) {
+        if let Some(b) = &mut self.blend {
+            b.reset();
+        }
+        self.output = Output::default();
         self.last = None;
         self.stalled = 0;
+    }
+    // A tick submits exactly one image. An intermediate tick never advances the
+    // simulation, performs another ray trace or increments the base frame count.
+    pub fn present_tick(&mut self, c: &mut Core, demo: bool,mut trace:Option<&mut crate::trace::Sample>) -> Result<Option<bool>> {
+        let (Some(b), Some(im)) = (&mut self.blend, &self.images) else {
+            return Ok(None);
+        };
+        if b.steps == 0 {
+            return Ok(None);
+        }
+        b.phase += 1;
+        let generated = b.phase < b.steps;
+        let ready = unsafe { self.commands.fence.GetCompletedValue() } >= b.ready_fence;
+        if b.phase + 1 == b.steps {
+            b.early = ready;
+        }
+
+        let src = if generated { &b.generated } else { &im.screen };
+        let screen = resource(src);
+        unsafe {
+            let back: ID3D12Resource = self.swap.GetBuffer(self.swap.GetCurrentBackBufferIndex())?;
+            self.commands.record(|cmd| {
+                barrier(cmd, &screen, RT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                barrier(cmd, &back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+                cmd.CopyResource(&back, &screen);
+                barrier(cmd, &back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+                barrier(cmd, &screen, D3D12_RESOURCE_STATE_COPY_SOURCE, RT);
+            })?;
+            if let Some(t)=trace.as_deref_mut(){
+                t.copy_done=crate::sys::vsync::qpc();
+                t.generated=generated;
+                t.ready=ready;
+                t.stride=b.steps as u32;
+                (t.cpu_ms,t.gpu_ms)=c.hud.dock.monitor.times();
+                t.reef=c.studio.reef as u8;
+                t.effects=(c.studio.garden as u8) | ((c.studio.glow as u8)<<1) | ((c.studio.life as u8)<<2)
+                    | ((c.hud.dock.nr_active as u8)<<3) | ((c.hud.dock.tracing as u8)<<4)
+                    | ((c.hud.dock.automatic as u8)<<5) | ((c.painter.preview_hour.is_some() as u8)<<6);
+            }
+            if !generated {
+                sl::marker(4, self.frame);
+            }
+            if let Some(t)=trace.as_deref_mut(){t.present=crate::sys::vsync::qpc();}
+            self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
+            if let Some(t)=trace{t.submitted=crate::sys::vsync::qpc();}
+            if !generated {
+                sl::marker(5, self.frame);
+            }
+        }
+        self.output.record(generated, &mut c.hud.dock);
+        let count = self.output.count;
+        if count == 300 {
+            eprintln!(
+                "Wallpaper FG active at {count} presents, generated={}, measured={:.2} fps",
+                self.output.generated, self.output.rate
+            );
+        }
+        if demo && (310..=315).contains(&count) && std::env::var_os("STUDIO_MOTION").is_some() {
+            let enc = c.gpu.device.create_command_encoder(&Default::default());
+            let data = c.renderer.readback(&c.gpu, enc, src);
+            let path = format!("motion-{count}-{generated}.png");
+            let _ = gfx::renderer::save_png(std::path::Path::new(&path), src.width(), src.height(), &data);
+        }
+        if generated && b.phase + 1 < b.steps {
+            b.draw(c, b.phase + 1, self.frame);
+        }
+        if !generated {
+            b.save(&c.gpu, im);
+            b.history = true;
+            b.cadence.choose(c.hud.dock.monitor.cap(c.hud.dock.tune), ready, b.early);
+            b.steps = 0;
+        }
+        Ok(Some(generated))
+    }
+    pub fn output_diagnostics(&self, diagnostics: &mut String) {
+        use std::fmt::Write as _;
+        let count = self.output.count;
+        if count % 300 == 0 || count == 1 {
+            let mut stats = DXGI_FRAME_STATISTICS::default();
+            unsafe {
+                let read = self.swap.GetFrameStatistics(&mut stats);
+                let submitted = self.swap.GetLastPresentCount();
+                if count > 1 && read.is_ok() {
+                    let now = crate::sys::vsync::qpc();
+                    let dwm = crate::sys::vsync::timing().unwrap_or_default();
+                    let _ = writeln!(diagnostics,
+                        "DXGI at {count}: submitted={submitted:?} present={} refresh={} sync={} sync_qpc={} now_qpc={now} dwm_refresh={} dwm_dx_refresh={} dwm_vblank={} dwm_period={}",
+                        stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount,
+                        stats.SyncQPCTime, dwm.refresh, dwm.dx_refresh, dwm.vblank, dwm.period
+                    );
+                }
+            }
+        }
     }
     pub fn begin(&mut self, focused: bool) {
         if focused && !self.focused && self.fg > 1 && self.requested[6] == 0 {
@@ -339,10 +475,23 @@ impl Present {
         let n = self.frame;
         sl::marker(1, n);
         sl::marker(2, n);
-        let (w, h) = c.renderer.size();
-        let (ow, oh) = c.out_size();
-        let t = c.hud.dock.tune;
-        let (tw, th) = t.target((ow, oh), true);
+        let (ow,oh)=c.out_size();
+        let request=c.hud.dock.tune;
+        let (tw,th)=request.target((ow,oh),true);
+        let sample=self.span.as_mut().and_then(|m|m.sample.take());
+        let monitor=&mut c.hud.dock.monitor;
+        let t=monitor.adapt(request,(tw,th),sample,c.wallpaper);
+        let scene=monitor.scene(t,(tw,th));
+        if c.renderer.size()!=scene && c.hud.dock.drag.is_none() && c.wallpaper {
+            c.renderer.resize_scene(&c.gpu,(ow,oh),scene);
+            c.render_scale=scene.1 as f32/oh.max(1) as f32;
+        }
+        let (rw,rh)=c.renderer.size();
+        // Keep the neural provider at the selected input resolution. Resize
+        // only the shaded raster, bloom and velocity buffers under load.
+        let (w,h)=if !c.wallpaper {(rw,rh)}else if c.hud.dock.drag.is_none() {request.scene((tw,th))}
+            else if let Some(im)=&self.images{(im.color.width(),im.color.height())}
+            else {(rw,rh)};
         if t.0[RT_ON] != 0 && !self.dxr_failed && self.dxr.is_none() {
             let init = c
                 .renderer
@@ -359,6 +508,9 @@ impl Present {
                 }
             }
         }
+        // A resolution adjustment replaces the surfaces, not the display
+        // clock. Include even the resize interval in rolling low statistics.
+        let continuing_output=self.blend.is_some();
         if self
             .images
             .as_ref()
@@ -369,7 +521,11 @@ impl Present {
             if let Some(trace) = &mut self.dxr {
                 trace.invalidate();
             }
-            self.images = Some(Images::new(&c.gpu, &c.renderer, (w, h), (ow, oh), (tw, th)));
+            let images=Images::new(&c.gpu, &c.renderer, (w, h), (ow, oh), (tw, th));
+            if let Some(b)=self.blend.take() {
+                self.blend=Some(b.resized(&c.gpu,&images));
+            }
+            self.images = Some(images);
         }
         let im = self.images.as_mut().unwrap();
         let trace_enabled = t.0[RT_ON] != 0 && self.dxr.is_some() && !self.dxr_failed;
@@ -381,7 +537,7 @@ impl Present {
         c.hud.dock.tracing = trace_enabled;
         c.hud.dock.ray_ms = self.dxr.as_ref().map_or(0., |v| v.time_ms());
         if self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
-            match configure(t) {
+            match configure(t, c.wallpaper) {
                 Ok(()) => {
                     self.requested = t.neural();
                     c.hud.dock.pending = true;
@@ -392,7 +548,21 @@ impl Present {
                 }
             }
         }
-        let fg = if ow.min(oh) < 540 {
+        let interpolating = c.wallpaper && t.0[DYNAMIC] != 0;
+        c.hud.dock.interpolating = interpolating;
+        if interpolating && self.blend.is_none() {
+            self.blend = Some(Interpolator::new(&c.gpu, im));
+            if !continuing_output {
+                self.output = Output::default();
+                c.hud.dock.measured = 0.;
+                c.hud.dock.output_lows = (0., 0.);
+                eprintln!("Wallpaper FG: GPU motion interpolation targeting 60 FPS");
+            }
+        } else if !interpolating && self.blend.take().is_some() {
+            self.output = Output::default();
+            c.hud.dock.measured = 0.;
+        }
+        let fg = if interpolating || ow.min(oh) < 540 {
             1
         } else if t.0[DYNAMIC] != 0 {
             2
@@ -432,8 +602,8 @@ impl Present {
         k.jitter = [halton(phase, 2), halton(phase, 3)];
         g.previous = prior.to_cols_array_2d();
         g.jitter = [
-            k.jitter[0],
-            k.jitter[1],
+            k.jitter[0]*rw as f32/w as f32,
+            k.jitter[1]*rh as f32/h as f32,
             1.,
             if self.last.is_some() { self.last_time } else { g.cam_pos[3] },
         ];
@@ -450,7 +620,16 @@ impl Present {
         let enc = c
             .renderer
             .encode(&c.gpu, &frame, Some(&mut c.painter), &gfx::view(&im.color), Some(im));
-        c.gpu.queue.submit(Some(enc.finish()));
+        let encoded=enc.finish();
+        // Use the same direct queue as wgpu and Streamline. Read the prior
+        // query only after its fence, with no blocking wait for statistics.
+        let sample_gpu = n%2==0 && unsafe{self.commands.fence.GetCompletedValue()>=self.sample_fence};
+        if sample_gpu {
+            if let Some(span)=&mut self.span {
+                unsafe{self.commands.record(|cmd|span.begin(cmd,0))?;}
+            }
+        }
+        c.gpu.queue.submit(Some(encoded));
         if im.trace_enabled {
             if let Some(trace) = &mut self.dxr {
                 if let Err(e) = unsafe { trace.draw(&self.device, &mut self.commands, im, &frame, t) } {
@@ -465,11 +644,12 @@ impl Present {
         let m = resource(&im.motion);
         let b = resource(&im.output);
         // Pick a feature allocation large enough to contain the tagged input subrect.
-        let mode = if w * 3 > tw * 2 || h * 3 > th * 2 {
+        let (mw,mh)=(w,h);
+        let mode = if mw * 3 > tw * 2 || mh * 3 > th * 2 {
             6
-        } else if w * 100 > tw * 57 || h * 100 > th * 57 {
+        } else if mw * 100 > tw * 57 || mh * 100 > th * 57 {
             3
-        } else if w * 2 > tw || h * 2 > th {
+        } else if mw * 2 > tw || mh * 2 > th {
             2
         } else {
             1
@@ -541,60 +721,95 @@ impl Present {
             },
             &im.screen,
             &im.clean,
+            t.0[SHARP],
         );
-        let screen = resource(&im.screen);
-        let clean = resource(&im.clean);
-        unsafe {
-            let back: ID3D12Resource = self.swap.GetBuffer(self.swap.GetCurrentBackBufferIndex())?;
-            self.commands.record(|cmd| {
-                if self.fg > 1 {
-                    let copied = D3D12_RESOURCE_STATE_COPY_DEST;
-                    barrier(cmd, &clean, copied, READ);
-                    for r in [&d, &m] {
-                        barrier(cmd, r, RT, READ)
-                    }
-                    sl::tag(
-                        n,
-                        cmd,
-                        sl::Tag {
-                            texture: &d,
-                            state: READ.0 as _,
-                            extent,
-                        },
-                        sl::Tag {
-                            texture: &m,
-                            state: READ.0 as _,
-                            extent,
-                        },
-                        Some(sl::Tag {
-                            texture: &clean,
-                            state: READ.0 as _,
-                            extent: sl::Extent {
-                                width: ow,
-                                height: oh,
-                                ..extent
-                            },
-                        }),
-                        None,
-                    );
-                    for r in [&d, &m] {
-                        barrier(cmd, r, READ, RT)
-                    }
-                    barrier(cmd, &clean, READ, copied);
-                }
-                barrier(cmd, &screen, RT, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barrier(cmd, &back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
-                cmd.CopyResource(&back, &screen);
-                barrier(cmd, &back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
-                barrier(cmd, &screen, D3D12_RESOURCE_STATE_COPY_SOURCE, RT);
-            })?;
+        if sample_gpu {
+            if let Some(span)=&mut self.span {
+                unsafe{self.commands.record(|cmd|span.end(cmd,0))?;}
+                self.sample_fence=self.commands.next;
+            }
+        }
+        c.hud.dock.monitor.cpu_sample();
+        if let Some(b) = &mut self.blend {
+            b.steps = if b.history && k.reset == 0 { b.cadence.stride } else { 1 };
+            if b.steps > 1 {
+                b.draw(c, 1, n);
+            }
+            // Prepare the next in-between right after rendering while the GPU has
+            // a full refresh to finish. Presentation ticks only copy ready images.
+            // A signal after compositing is a nonblocking measure of GPU headroom.
+            self.commands.next += 1;
+            unsafe {
+                self.commands.queue.Signal(&self.commands.fence, self.commands.next)?;
+            }
+            b.ready_fence = self.commands.next;
+            if b.cadence.stride == 0 {
+                b.cadence.choose(c.hud.dock.monitor.cap(t), true, true);
+            }
+            b.phase = 0;
+            b.early = false;
             sl::marker(3, n);
-            sl::marker(4, n);
-            self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
-            sl::marker(5, n);
+        } else {
+            let screen = resource(&im.screen);
+            let clean = resource(&im.clean);
+            unsafe {
+                let back: ID3D12Resource = self.swap.GetBuffer(self.swap.GetCurrentBackBufferIndex())?;
+                self.commands.record(|cmd| {
+                    if self.fg > 1 {
+                        let copied = D3D12_RESOURCE_STATE_COPY_DEST;
+                        barrier(cmd, &clean, copied, READ);
+                        for r in [&d, &m] {
+                            barrier(cmd, r, RT, READ)
+                        }
+                        sl::tag(
+                            n,
+                            cmd,
+                            sl::Tag {
+                                texture: &d,
+                                state: READ.0 as _,
+                                extent,
+                            },
+                            sl::Tag {
+                                texture: &m,
+                                state: READ.0 as _,
+                                extent,
+                            },
+                            Some(sl::Tag {
+                                texture: &clean,
+                                state: READ.0 as _,
+                                extent: sl::Extent {
+                                    width: ow,
+                                    height: oh,
+                                    ..extent
+                                },
+                            }),
+                            None,
+                        );
+                        for r in [&d, &m] {
+                            barrier(cmd, r, READ, RT)
+                        }
+                        barrier(cmd, &clean, READ, copied);
+                    }
+                    barrier(cmd, &screen, RT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    barrier(cmd, &back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+                    cmd.CopyResource(&back, &screen);
+                    barrier(cmd, &back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+                    barrier(cmd, &screen, D3D12_RESOURCE_STATE_COPY_SOURCE, RT);
+                })?;
+                sl::marker(3, n);
+                sl::marker(4, n);
+                self.swap.Present(0, DXGI_PRESENT(0)).ok()?;
+                sl::marker(5, n);
+            }
         }
         let (code, presented, _) = sl::dlssg_state().unwrap_or((999, 0, 0));
-        c.hud.dock.actual = if code == 0 && self.fg > 1 { presented.min(6) } else { 1 };
+        c.hud.dock.actual = if let Some(b) = &self.blend {
+            b.steps
+        } else if code == 0 && self.fg > 1 {
+            presented.min(6)
+        } else {
+            1
+        };
         c.hud.dock.focused = self.focused;
         c.hud.dock.small = ow.min(oh) < 540;
         // A dynamic provider can intentionally present a single frame. Re-arming
@@ -620,7 +835,9 @@ impl Present {
                 let heartbeat = s["heartbeat"].as_u64().unwrap_or_default();
                 if heartbeat != self.heartbeat {
                     self.heartbeat = heartbeat;
-                    c.hud.dock.measured = if s["actualFramesPresented"].as_u64() == Some(presented as u64) {
+                    c.hud.dock.measured = if interpolating {
+                        self.output.rate
+                    } else if s["actualFramesPresented"].as_u64() == Some(presented as u64) {
                         s["dlssFpsMilli"].as_f64().unwrap_or(0.) as f32 / 1000.
                     } else {
                         0.
@@ -634,9 +851,10 @@ impl Present {
                     dock.live_passes = value("dlss5Passes");
                     dock.live_stage = value("dlss5Stage");
                     dock.nr_size = (value("dlss5Width"), value("dlss5Height"));
-                    dock.automatic = s["appliedMode"] == "dynamic"
-                        && s["appliedDynamicTargetValid"] == true
-                        && s["appliedDynamicTargetFrameRate"].as_f64() == Some(60.);
+                    dock.automatic = interpolating
+                        || s["appliedMode"] == "dynamic"
+                            && s["appliedDynamicTargetValid"] == true
+                            && s["appliedDynamicTargetFrameRate"].as_f64() == Some(60.);
                     dock.pending = if self.requested[0] == 0 {
                         s["dlss5"] == true
                     } else {

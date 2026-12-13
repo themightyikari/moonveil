@@ -5,3 +5,9 @@
 *.zip
 
 /Moonveil RTX/
+
+# Machine-local Studio artifacts
+/.moonveil-backups/
+*.exe.before-*
+*.log
+*.pdb

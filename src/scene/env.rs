@@ -2,6 +2,11 @@
 //! Hepsi işlemsel olarak üretilir; tek bir köşe/dizin arabelleğinde toplanır.
 
 mod garden;
+mod floors;
+pub use floors::SURFACE as FLOOR_SURFACE_INDICES;
+mod wreck;
+mod biomes;
+pub mod bed;
 use super::FLOOR_Y;
 use crate::util::*;
 use bytemuck::{Pod, Zeroable};
@@ -29,6 +34,7 @@ const CORAL: f32 = 3.0;
 pub struct Obstacle {
     pub pos: Vec3,
     pub r: f32,
+    pub coral: bool,
 }
 
 pub struct Scenery {
@@ -36,7 +42,13 @@ pub struct Scenery {
     pub idx: Vec<u32>,
     /// İlk bu kadar dizin kum tabandır (gölge geçişinde çizilmez).
     pub floor_indices: u32,
+    pub floors: [std::ops::Range<u32>;7],
+    /// Permanent geometry in the shared acceleration structure. The next
+    /// range is selected per reef and participates in the raster shadows.
+    pub static_indices: u32,
     pub bare_indices: u32,
+    /// Mutually exclusive, contiguous index ranges in Reef::ALL order.
+    pub gardens: [std::ops::Range<u32>; 7],
     pub obstacles: Vec<Obstacle>,
     /// Palyaço balıklarının yuvası.
     pub anemone: Vec3,
@@ -47,6 +59,11 @@ pub fn floor_height(x: f32, z: f32) -> f32 {
     let dunes = (fbm2(x * 0.06 + 11.0, z * 0.06 + 5.0, 4, 77) - 0.5) * 2.4;
     let ripples = (fbm2(x * 0.3, z * 0.3, 2, 91) - 0.5) * 0.3;
     let back = smoothstep(-14.0, -52.0, z) * 8.0;
+    // Below the far rim the channel falls into deep water. The last visible
+    // contour is a broken shoulder, so the mesh boundary never cuts the sky.
+    let channel = smoothstep(24., 49., -z) *
+        (-3.2 + 4.8 * (fbm2(x*0.082, z*0.052, 3, 794)-0.5) + 1.8 * smoothstep(1.,14.,x.abs()));
+    let back = back + channel - 10. * smoothstep(52.,69.,-z);
     let sides = smoothstep(18.0, 46.0, x.abs()) * 5.5;
     FLOOR_Y + dunes + ripples + back + sides
 }
@@ -143,36 +160,16 @@ fn smooth_normals(pos: &[Vec3], faces: &[[u32; 3]], center: Vec3) -> Vec<Vec3> {
         .collect()
 }
 
-/// Gürültüyle yontulmuş kaya. `scale`: eksen ölçekleri; taban kuma gömülür.
+mod geology;
+
 fn rock(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32, r: f32, scale: Vec3, seed: u32, level: u32, sink: f32) {
-    let (dirs, faces) = icosphere(level);
-    let mut rng = Rng::new(seed as u64 * 7919 + 3);
-    let rot = Quat::from_rotation_y(rng.range(0.0, TAU)) * Quat::from_rotation_x(rng.range(-0.2, 0.2));
-    let off = Vec3::new(rng.range(0.0, 50.0), rng.range(0.0, 50.0), rng.range(0.0, 50.0));
     let center = Vec3::new(x, floor_height(x, z) + r * scale.y * (1.0 - sink) * 0.55, z);
-    let pos: Vec<Vec3> = dirs
-        .iter()
-        .map(|d| {
-            let big = fbm3(*d * 1.1 + off, 3, seed) - 0.5;
-            let mid = fbm3(*d * 3.3 + off, 3, seed + 5) - 0.5;
-            // Sırtlar: keskin kenarlı çıkıntılar.
-            let ridge = 1.0 - (fbm3(*d * 2.2 + off * 1.7, 3, seed + 9) * 2.0 - 1.0).abs();
-            let k = 1.0 + big * 0.75 + mid * 0.28 + (ridge - 0.6) * 0.22;
-            center + rot * (*d * scale * r * k)
-        })
-        .collect();
-    let nrm = smooth_normals(&pos, &faces, center);
-    let tone = rng.range(0.0, 1.0);
-    let base = mix3(hex(0x6b6558), hex(0x4f5560), tone);
-    let start = mb.verts.len() as u32;
-    for (i, p) in pos.iter().enumerate() {
-        let shade = 0.75 + 0.5 * fbm3(dirs[i] * 4.0 + off, 2, seed + 21);
-        mb.v(*p, nrm[i], mul3(base, shade), ROCK, [0.0; 4]);
+    if level > 1 {
+        geology::outcrop(mb, center, r * scale, seed);
+        obstacles.push(Obstacle { pos: center, r: r * scale.max_element() * 1.05, coral: false });
+    } else {
+        geology::rubble(mb, center, r * scale, seed, level);
     }
-    for f in &faces {
-        mb.tri(start + f[0], start + f[1], start + f[2]);
-    }
-    obstacles.push(Obstacle { pos: center, r: r * scale.max_element() * 1.05 });
 }
 
 /// Yol boyunca kesiti değişen boru: mercan dalları, anemon kolları, amfora kulpları.
@@ -315,102 +312,6 @@ fn kelp(mb: &mut Mb, x: f32, z: f32, height: f32, seed: u64) {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn branch(mb: &mut Mb, rng: &mut Rng, pos: Vec3, dir: Vec3, len: f32, radius: f32, depth: u32, base: [f32; 3], tip: [f32; 3], flat: Option<Vec3>, sway_w: f32, phase: f32) {
-    let segs = 4;
-    let mut bend = Vec3::new(rng.sym(), rng.sym() * 0.3, rng.sym()) * 0.25;
-    if let Some(n) = flat {
-        bend -= n * bend.dot(n);
-    }
-    let path: Vec<Vec3> = (0..=segs)
-        .map(|i| {
-            let t = i as f32 / segs as f32;
-            pos + (dir + bend * t).normalize() * len * t
-        })
-        .collect();
-    let r1 = radius * 0.72;
-    let radii: Vec<f32> = (0..=segs).map(|i| lerp(radius, r1, i as f32 / segs as f32)).collect();
-    let k0 = saturate(1.0 - depth as f32 / 5.0);
-    let k1 = saturate(1.0 - (depth as f32 - 1.0) / 5.0);
-    tube(
-        mb,
-        &path,
-        &radii,
-        if depth >= 2 { 6 } else { 5 },
-        &|t| mix3(base, tip, lerp(k0, k1, t).powf(1.5)),
-        CORAL,
-        &|t| [sway_w * lerp(k0, k1, t), phase, 0.8, 0.0],
-        depth == 0,
-    );
-    if depth == 0 {
-        return;
-    }
-    let end = *path.last().unwrap();
-    let end_dir = (path[segs] - path[segs - 1]).normalize();
-    let kids = if depth >= 3 { 3 } else { 2 + (rng.chance(0.45) as u32) };
-    for _ in 0..kids {
-        let mut spread = Vec3::new(rng.sym(), rng.range(-0.1, 0.6), rng.sym()).normalize_or_zero() * rng.range(0.5, 0.95);
-        if let Some(n) = flat {
-            // Yelpaze mercan: dallar tek bir düzlemde kalır.
-            spread -= n * spread.dot(n);
-            spread = spread.normalize_or_zero() * 0.65 + Vec3::Y * 0.3;
-        }
-        let d = (end_dir + spread).normalize();
-        let child_len = len * rng.range(0.62, 0.82);
-        branch(mb, rng, end, d, child_len, r1, depth - 1, base, tip, flat, sway_w, phase);
-    }
-}
-
-fn brain_coral(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32, r: f32, col: [f32; 3], seed: u32) {
-    let (dirs, faces) = icosphere(4);
-    let center = Vec3::new(x, floor_height(x, z) + r * 0.1, z);
-    let pos: Vec<Vec3> = dirs
-        .iter()
-        .map(|d| {
-            // Kıvrımlı oluklar.
-            let w = fbm3(*d * 2.0, 2, seed) * 6.0;
-            let groove = ((d.x * 9.0 + w).sin() * (d.z * 9.0 + w * 0.7).cos()).abs();
-            let k = 1.0 + 0.07 * groove + 0.12 * (fbm3(*d * 1.3, 2, seed + 3) - 0.5);
-            center + *d * Vec3::new(1.0, 0.72, 1.0) * r * k
-        })
-        .collect();
-    let nrm = smooth_normals(&pos, &faces, center);
-    let start = mb.verts.len() as u32;
-    for (i, p) in pos.iter().enumerate() {
-        let d = dirs[i];
-        let w = fbm3(d * 2.0, 2, seed) * 6.0;
-        let groove = ((d.x * 9.0 + w).sin() * (d.z * 9.0 + w * 0.7).cos()).abs();
-        mb.v(*p, nrm[i], mul3(col, 0.45 + 0.75 * groove), CORAL, [0.0; 4]);
-    }
-    for f in &faces {
-        mb.tri(start + f[0], start + f[1], start + f[2]);
-    }
-    obstacles.push(Obstacle { pos: center, r: r * 1.05 });
-}
-
-fn tube_sponges(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32, col: [f32; 3], seed: u64) {
-    let mut rng = Rng::new(seed);
-    let ground = floor_height(x, z);
-    for _ in 0..rng.range(4.0, 7.0) as u32 {
-        let (ox, oz) = (rng.sym() * 0.55, rng.sym() * 0.45);
-        let h = rng.range(0.9, 2.1);
-        let r0 = rng.range(0.13, 0.2);
-        let lean = Vec3::new(rng.sym() * 0.25, 0.0, rng.sym() * 0.25);
-        let segs = 7;
-        let base = Vec3::new(x + ox, ground - 0.1, z + oz);
-        let path: Vec<Vec3> = (0..=segs).map(|i| base + (Vec3::Y + lean * (i as f32 / segs as f32)) * h * (i as f32 / segs as f32)).collect();
-        let radii: Vec<f32> = (0..=segs).map(|i| r0 * (0.8 + 0.55 * (i as f32 / segs as f32).powf(1.6))).collect();
-        let light = mix3(col, [1.0, 0.95, 0.8], 0.35);
-        tube(mb, &path, &radii, 9, &|t| mix3(mul3(col, 0.6), light, t), CORAL, &|_| [0.0; 4], false);
-        // Ağız: içe doğru koyulaşan bir halka.
-        let top = *path.last().unwrap();
-        let rt = *radii.last().unwrap();
-        let inner: Vec<Vec3> = vec![top, top - Vec3::Y * h * 0.25];
-        tube(mb, &inner, &[rt * 0.82, rt * 0.5], 9, &|t| mul3(col, 0.25 * (1.0 - t)), CORAL, &|_| [0.0; 4], true);
-    }
-    obstacles.push(Obstacle { pos: Vec3::new(x, ground + 0.9, z), r: 1.1 });
-}
-
 fn anemone(mb: &mut Mb, x: f32, z: f32, seed: u64) -> Vec3 {
     let mut rng = Rng::new(seed);
     let ground = floor_height(x, z);
@@ -484,7 +385,7 @@ fn amphora(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32) {
         let band = if (t - 0.62).abs() < 0.012 || (t - 0.45).abs() < 0.008 { 0.6 } else { 1.0 };
         mul3(mix3(clay, dark, smoothstep(0.35, 0.8, grime)), band)
     };
-    lathe(mb, &profile, xf, &color, CORAL);
+    lathe(mb, &profile, xf, &color, 6.);
     // Kulplar.
     for side in [-1.0f32, 1.0] {
         let pts: Vec<Vec3> = (0..=8)
@@ -495,9 +396,9 @@ fn amphora(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32) {
                 xf.transform_point3(Vec3::new(side * out, y, 0.0))
             })
             .collect();
-        tube(mb, &pts, &[0.045; 9], 6, &|_| mul3(clay, 0.85), CORAL, &|_| [0.0; 4], false);
+        tube(mb, &pts, &[0.045; 9], 6, &|_| mul3(clay, 0.85), 6., &|_| [0.0; 4], false);
     }
-    obstacles.push(Obstacle { pos: Vec3::new(x, ground + 0.45, z), r: 1.2 });
+    obstacles.push(Obstacle { pos: Vec3::new(x, ground + 0.45, z), r: 1.2, coral: false });
 }
 
 fn starfish(mb: &mut Mb, x: f32, z: f32, r: f32, rot: f32, col: [f32; 3]) {
@@ -522,27 +423,8 @@ pub fn build(seed: u64) -> Scenery {
     let mut obstacles = Vec::new();
     let mut rng = Rng::new(seed);
 
-    // --- Kum taban ---------------------------------------------------------
-    let (x0, x1, z0, z1) = (-56.0f32, 56.0f32, -70.0f32, 24.0f32);
-    let step = 0.55f32;
-    let nx = ((x1 - x0) / step) as u32;
-    let nz = ((z1 - z0) / step) as u32;
-    let sand_a = hex(0xd9c79a);
-    let sand_b = hex(0xb89f6f);
-    for j in 0..=nz {
-        for i in 0..=nx {
-            let x = x0 + i as f32 * step;
-            let z = z0 + j as f32 * step;
-            let tone = fbm2(x * 0.09 + 3.0, z * 0.09 + 8.0, 3, 41);
-            mb.v(Vec3::new(x, floor_height(x, z), z), floor_normal(x, z), mix3(sand_a, sand_b, smoothstep(0.3, 0.7, tone)), SAND, [0.0; 4]);
-        }
-    }
-    for j in 0..nz {
-        for i in 0..nx {
-            let a = j * (nx + 1) + i;
-            mb.quad(a, a + 1, a + nx + 2, a + nx + 1);
-        }
-    }
+    // All passes select exactly one resident seabed.
+    let floors = floors::build(&mut mb,seed);
     let floor_indices = mb.idx.len() as u32;
 
     // --- Kayalar -----------------------------------------------------------
@@ -568,10 +450,17 @@ pub fn build(seed: u64) -> Scenery {
     for i in 0..90 {
         let (x, z) = (rng.range(-17.0, 17.0), rng.range(-17.0, 3.5));
         let r = rng.range(0.07, 0.26);
-        let mut dummy = Vec::new();
-        rock(&mut mb, &mut dummy, x, z, r, Vec3::new(rng.range(1.0, 1.5), rng.range(0.45, 0.7), 1.0), 900 + i, 1, 0.5);
+        rock(&mut mb, &mut obstacles, x, z, r, Vec3::new(rng.range(1.0, 1.5), rng.range(0.45, 0.7), 1.0), 900 + i, 1, 0.5);
     }
+    geology::shelves(&mut mb, seed);
 
+    // Lower the shared far rim to leave a visible opening under tidal arches
+    // and a valley behind the temple. Keep DXR and the raster mesh coincident.
+    for vertex in &mut mb.verts {
+        if vertex.col[3] == ROCK {
+            vertex.pos[1] -= 3.2 * smoothstep(16.,25.,-vertex.pos[2]);
+        }
+    }
     // --- Bitkiler ----------------------------------------------------------
     let patches: [(f32, f32, f32, u32); 10] = [
         (-3.6, -7.8, 2.3, 110),
@@ -596,45 +485,18 @@ pub fn build(seed: u64) -> Scenery {
         }
     }
 
-    // --- Mercanlar ve süngerler -------------------------------------------
-    let corals: [(f32, f32, u32, u32, f32); 5] = [
-        (-6.9, -4.3, 0xe2553d, 0xffd9c2, 0.85),
-        (5.6, -8.2, 0xd9479b, 0xffd4ef, 0.7),
-        (11.0, -4.4, 0xf0a030, 0xfff0c0, 0.75),
-        (-11.5, -3.6, 0x8a5bd6, 0xe6d6ff, 0.65),
-        (-1.2, -11.5, 0xe8743a, 0xffe2c8, 0.8),
-    ];
-    for (i, (x, z, base, tip, size)) in corals.iter().enumerate() {
-        let mut r = Rng::new(seed * 131 + i as u64);
-        let ground = Vec3::new(*x, floor_height(*x, *z) - 0.1, *z);
-        for _ in 0..3 {
-            let d = Vec3::new(r.sym() * 0.5, 1.0, r.sym() * 0.5).normalize();
-            let root = ground + Vec3::new(r.sym() * 0.25, 0.0, r.sym() * 0.25);
-            branch(&mut mb, &mut r, root, d, 0.85 * size, 0.13 * size, 4, hex(*base), hex(*tip), None, 0.0, 0.0);
-        }
-        obstacles.push(Obstacle { pos: ground + Vec3::Y * 1.2 * size, r: 1.5 * size });
-    }
-    // Yelpaze mercanlar: akıntıda hafifçe sallanır.
-    let fans: [(f32, f32, u32, f32); 3] = [(-10.2, -5.6, 0xb0305a, 0.4), (13.6, -7.4, 0x7a3fc0, -0.5), (3.4, -16.5, 0xc93a2e, 0.1)];
-    for (i, (x, z, col, yaw)) in fans.iter().enumerate() {
-        let mut r = Rng::new(seed * 197 + i as u64);
-        let ground = Vec3::new(*x, floor_height(*x, *z) - 0.05, *z);
-        let normal = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-        let phase = r.range(0.0, TAU);
-        branch(&mut mb, &mut r, ground, Vec3::Y, 0.9, 0.07, 5, mul3(hex(*col), 0.7), hex(*col), Some(normal), 0.25, phase);
-    }
-    brain_coral(&mut mb, &mut obstacles, 6.6, -5.4, 0.95, hex(0xc9a23a), 7);
-    brain_coral(&mut mb, &mut obstacles, -4.3, -9.8, 0.75, hex(0x6fae6a), 11);
-    brain_coral(&mut mb, &mut obstacles, 13.5, -3.6, 0.6, hex(0xcf7d4a), 15);
-    tube_sponges(&mut mb, &mut obstacles, 9.9, -5.2, hex(0x8f4fd0), seed * 3 + 1);
-    tube_sponges(&mut mb, &mut obstacles, -9.3, -8.8, hex(0xe0b020), seed * 3 + 2);
+    // Keep the same refuge and collision volumes on every habitat change.
+    garden::refuges(&mut obstacles);
     let anemone_pos = anemone(&mut mb, 4.4, -3.4, seed * 5 + 9);
     amphora(&mut mb, &mut obstacles, -2.4, -3.9);
     starfish(&mut mb, 1.2, -1.6, 0.32, 0.3, hex(0xd8482a));
     starfish(&mut mb, -5.8, -2.6, 0.26, 1.1, hex(0xe08a2a));
     starfish(&mut mb, 8.1, -2.3, 0.28, 2.0, hex(0xb83a6a));
 
+    let static_indices = mb.idx.len() as u32;
+    wreck::build(&mut mb);
+    biomes::build(&mut mb, seed);
     let bare_indices = mb.idx.len() as u32;
-    garden::populate(&mut mb, seed);
-    Scenery { bare_indices, verts: mb.verts, idx: mb.idx, floor_indices, obstacles, anemone: anemone_pos }
+    let gardens = garden::populate(&mut mb, seed);
+    Scenery { floors, static_indices, bare_indices, gardens, verts: mb.verts, idx: mb.idx, floor_indices, obstacles, anemone: anemone_pos }
 }

@@ -8,12 +8,21 @@ pub enum Reef {
     Ember,
     #[default]
     Moonveil,
+    Abyss,
+    Pacific,
+    Kelp,
+    Ruins,
 }
 
 impl Reef {
-    pub const ALL: [Self; 3] = [Self::Lagoon, Self::Ember, Self::Moonveil];
+    pub const ALL: [Self; 7] = [
+        Self::Lagoon, Self::Ember, Self::Moonveil, Self::Abyss, Self::Pacific, Self::Kelp, Self::Ruins,
+    ];
     pub fn name(self) -> &'static str {
-        match self { Self::Lagoon => "Lagoon", Self::Ember => "Ember", Self::Moonveil => "Moonveil" }
+        match self {
+            Self::Lagoon => "Lagoon", Self::Ember => "Ember", Self::Moonveil => "Moonveil",
+            Self::Abyss => "Abyss", Self::Pacific => "Pacific", Self::Kelp => "Kelp", Self::Ruins => "Ruins",
+        }
     }
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|r| r.name().eq_ignore_ascii_case(s))
@@ -56,6 +65,11 @@ impl Camera {
         let sway = Vec3::new(s(0.043, 0.0) * 0.55, s(0.031, 1.0) * 0.22, s(0.027, std::f64::consts::FRAC_PI_2) * 0.3);
         let pos = Vec3::new(0.0, 0.55, CAM_Z) + sway;
         let target = Vec3::new(s(0.021, 0.0) * 0.4, -0.95, 0.0);
+        Self::framed(aspect, pos, target, fov_y)
+    }
+
+    /// All camera paths share projection, clipping and the picking transform.
+    pub(crate) fn framed(aspect: f32, pos: Vec3, target: Vec3, fov_y: f32) -> Camera {
         let view = Mat4::look_at_rh(pos, target, Vec3::Y);
         let proj = Mat4::perspective_rh(fov_y, aspect, 0.3, 220.0);
         Camera { pos, target, fov_y, aspect, view, view_proj: proj * view }
@@ -129,7 +143,7 @@ pub fn look_for(hour: f32, turbidity: f32, studio: Studio) -> Look {
     let night = 1.0 - day;
     // Gün doğumu ve batımında ışık sıcak tonlara kayar.
     let golden = (1.0 - ((h - 6.6).abs() / 1.6).min(1.0)).max(1.0 - ((h - 18.9).abs() / 1.7).min(1.0));
-    let golden = golden * golden * (3.0 - 2.0 * golden);
+    let golden = golden * golden * (3.0 - 2.0 * golden) * if studio.reef == Reef::Abyss { 0.04 } else { 1.0 };
 
     // Güneş gün boyunca bir yandan öbür yana geçer; gece ay sabit durur.
     let a = saturate((h - 6.0) / 13.0) * PI;
@@ -148,6 +162,10 @@ pub fn look_for(hour: f32, turbidity: f32, studio: Studio) -> Look {
         Reef::Lagoon => (clear(0x60efde,0x14578c), clear(0x047a91,0x07265a), clear(0x061e40,0x030b21), Vec3::new(1.0,1.0,0.96), 1.0),
         Reef::Ember => (clear(0xffb36a,0xa56074), clear(0x365775,0x30204a), clear(0x161632,0x120922), Vec3::new(1.3,0.69,0.38), 1.04),
         Reef::Moonveil => (clear(0x6066cf,0x44399d), clear(0x191954,0x120f41), clear(0x050922,0x040617), Vec3::new(0.48,0.56,1.35), 0.52),
+        Reef::Abyss => (clear(0x185780,0x102d5a), clear(0x04132b,0x02091c), clear(0x030717,0x010310), Vec3::new(0.25,0.69,1.25), 0.18),
+        Reef::Pacific => (clear(0x93f2ff,0x2485b8), clear(0x118fc7,0x073873), clear(0x062958,0x031637), Vec3::new(1.09,1.09,0.97), 1.18),
+        Reef::Kelp => (clear(0xb6d989,0x356d61), clear(0x216d5b,0x083732), clear(0x072429,0x04141c), Vec3::new(1.21,1.08,0.63), 0.82),
+        Reef::Ruins => (clear(0x88dad1,0x346993), clear(0x18617a,0x132b54), clear(0x0c233a,0x071431), Vec3::new(1.25,1.03,0.69), 0.99),
     };
     let sun_col = sun_col * light;
     let sun_int = sun_int * intensity;
@@ -162,7 +180,12 @@ pub fn look_for(hour: f32, turbidity: f32, studio: Studio) -> Look {
 
     let amb_up = Vec3::new(0.08,0.052,0.044) * (1.0 - night * 0.70) + (water_top * 0.62 + Vec3::splat(0.01)) * lerp(1.0, 1.15, night);
     let amb_dn = water_deep * 1.25 + water_mid * 0.1;
-    let absorb = Vec3::new(0.059, 0.036, 0.028) * (1.0 + 1.5 * t);
+    let absorb = match studio.reef {
+        Reef::Abyss => Vec3::new(0.083,0.047,0.024),
+        Reef::Kelp => Vec3::new(0.069,0.034,0.049),
+        Reef::Pacific => Vec3::new(0.042,0.026,0.017),
+        _ => Vec3::new(0.059,0.036,0.028),
+    } * (1.0 + 1.5 * t);
     Look {
         studio,
         night,
@@ -177,9 +200,9 @@ pub fn look_for(hour: f32, turbidity: f32, studio: Studio) -> Look {
         absorb,
         fog_start: lerp(8.0, 3.0, t),
         turbidity: t,
-        shaft: lerp(1.0, 0.55, night) * (1.0 + 0.5 * golden),
+        shaft: lerp(1.0, 0.55, night) * (1.0 + 0.5 * golden) * match studio.reef { Reef::Kelp=>1.33, Reef::Ruins=>1.2, Reef::Abyss=>0.60,_=>1.0 },
         exposure: lerp(1.0, 1.4, night),
-        glow: if studio.glow { if studio.reef == Reef::Moonveil { 1.0 } else { 0.075 + 0.925 * night } } else { 0.0 },
+        glow: if studio.glow { if matches!(studio.reef,Reef::Moonveil | Reef::Abyss) { 1.0 } else { 0.075 + 0.925 * night } } else { 0.0 },
         caustic: lerp(1.0, 0.75, night) * (1.0 - 0.4 * t),
     }
 }
@@ -217,6 +240,9 @@ pub fn globals(cam: &Camera, look: &Look, time: f32, current: f32, drift: f32, w
         absorb: v4(look.absorb, look.glow),
         cam_right: v4(r, look.studio.reef as u8 as f32),
         cam_up: v4(u, look.studio.garden as u8 as f32),
+        ocean:[0.,0.,0.,time], wake:[0.;4],
+        visitor_style: [1.;4],
+        coral:[look.studio.glow as u8 as f32,0.,1.,0.],
         previous:cam.view_proj.to_cols_array_2d(), jitter:[0.;4],
         deep: [look.studio.life as u8 as f32, 1.0, 1.0, 0.0],
     }

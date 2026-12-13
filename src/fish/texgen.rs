@@ -5,6 +5,7 @@
 //!   detail  (doğrusal RGBA): RG = teğet uzayı normali, B = gümüşi yansıma, A = pürüzlülük
 //! Atlasın üst yarısı gövde (u: burun→kuyruk, v: sırt→karın), alt yarısı yüzgeç karolarıdır.
 
+mod giants;
 use super::meshgen::{tile_rect, BODY_U0, BODY_U1, BODY_V0, BODY_V1};
 use super::species::*;
 use crate::util::*;
@@ -233,8 +234,9 @@ fn body_skin(sp: &Species, u: f32, v: f32, eye_uv: [f32; 4], seed: u32) -> Skin 
         SpeciesId::Idol => idol_body(u, ys, n_lo, n_hi),
         SpeciesId::Bonito => bonito_body(u, ys, n_lo),
         SpeciesId::Grouper => grouper_body(u, v, ys, seed),
-        SpeciesId::Shark => shark_body(u, ys, n_lo),
+        SpeciesId::Shark => giants::body(sp,u,v,ys,n_lo,n_hi,seed),
         SpeciesId::Whale => whale_body(u, v, ys, n_lo, seed),
+        SpeciesId::Orca | SpeciesId::Megalodon => giants::body(sp,u,v,ys,n_lo,n_hi,seed),
         SpeciesId::Manta => unreachable!(),
     };
     // İnce deri dokusu.
@@ -286,15 +288,8 @@ fn head_features(sp: &Species, s: &mut Skin, u: f32, ys: f32) {
         s.shade(1.0 - 0.22 * pline);
     }
     // Ağız çizgisi.
-    let (mlen, my0, mslope) = match sp.id {
-        SpeciesId::Grouper => (0.115, -0.12, -3.2),
-        SpeciesId::Shark => (0.0, 0.0, 0.0),
-        SpeciesId::Bonito | SpeciesId::Sardine => (0.085, -0.12, -2.6),
-        SpeciesId::YellowTang | SpeciesId::Idol => (0.022, -0.05, -2.0),
-        SpeciesId::BlueTang => (0.03, -0.2, -2.5),
-        _ => (0.055, -0.3, -3.0),
-    };
-    if mlen > 0.0 {
+    let (mlen, my0, mslope) = lip_line(sp.id);
+    if !shark {
         let my = my0 + mslope * u;
         let m = (1.0 - smoothstep(0.03, 0.085, (ys - my).abs())) * (1.0 - smoothstep(mlen * 0.8, mlen, u));
         s.tint([0.012, 0.008, 0.008], m * 0.85);
@@ -479,30 +474,6 @@ fn grouper_body(u: f32, v: f32, ys: f32, seed: u32) -> Skin {
     s
 }
 
-fn shark_body(u: f32, ys: f32, n: f32) -> Skin {
-    let top = hex(0x66635f);
-    let top2 = hex(0x7c766f);
-    let belly = hex(0xe6e5e0);
-    let edge = -0.14 + 0.03 * (u * 9.0).sin() + (n - 0.5) * 0.16;
-    let mut s = Skin::new(mix3(top, top2, n));
-    s.tint(belly, smoothstep(edge + 0.13, edge - 0.13, ys));
-    // Yanda soluk bir şerit (karaağız resif köpekbalığının belirgin izi).
-    s.tint(hex(0xa9a59d), 0.35 * (-((ys - 0.02) / 0.1).powi(2)).exp() * smoothstep(0.3, 0.45, u) * smoothstep(0.8, 0.6, u));
-    // Beş solungaç yarığı.
-    for i in 0..5 {
-        let gu = 0.19 + i as f32 * 0.0135;
-        let m = (1.0 - smoothstep(0.0012, 0.0032, (u - gu - 0.006 * ys).abs())) * smoothstep(-0.5, -0.38, ys) * smoothstep(0.3, 0.18, ys);
-        s.tint(hex(0x1c1a19), m * 0.9);
-        s.height -= m * 0.6;
-    }
-    // Altta, burnun gerisinde yay biçimli ağız.
-    let mouth = (1.0 - smoothstep(0.003, 0.007, (u - 0.085 - 0.05 * (ys + 1.0).powi(2) * 6.0).abs())) * smoothstep(-0.55, -0.7, ys);
-    s.tint(hex(0x141212), mouth * 0.9);
-    s.silver = 0.05;
-    s.rough = 0.5;
-    s
-}
-
 fn whale_body(u: f32, v: f32, ys: f32, n: f32, seed: u32) -> Skin {
     let top = hex(0x102945);
     let mid = hex(0x276383);
@@ -538,7 +509,8 @@ fn whale_body(u: f32, v: f32, ys: f32, n: f32, seed: u32) -> Skin {
     s.tint(hex(0x565b63), smoothstep(0.66, 0.72, scars) * 0.35);
     s.height += smoothstep(0.76, 0.82, specks) * 0.5;
     // Ağız çizgisi: başın yanından göze doğru kavis.
-    let mouth = (1.0 - smoothstep(0.02, 0.05, (ys - (-0.22 + 1.1 * u)).abs())) * smoothstep(0.2, 0.17, u);
+    let (hinge, y, slope) = lip_line(SpeciesId::Whale);
+    let mouth = (1.0 - smoothstep(0.02, 0.05, (ys - (y + slope * u)).abs())) * smoothstep(hinge, hinge - 0.02, u);
     s.tint(hex(0x101214), mouth * 0.8);
     s.silver = 0.02;
     s.rough = 0.58;
@@ -646,10 +618,12 @@ fn fin_style(id: SpeciesId, tile: u32) -> FinStyle {
         (Whale, TILE_PECTORAL) => solid(0x9c9e9c, 0xd9dad8),
         (Whale, _) => solid(0x102945, 0x08182c),
         (Manta, _) => solid(0x14171b, 0x14171b),
+        (Orca | Megalodon, _) => unreachable!(),
     }
 }
 
 fn fin_skin(sp: &Species, tile: u32, a: f32, b: f32, seed: u32) -> Skin {
+    if matches!(sp.id, SpeciesId::Shark | SpeciesId::Orca | SpeciesId::Megalodon) {return giants::fin(sp.id,tile,a,b,seed);}
     let st = fin_style(sp.id, tile);
     let n = fbm2(a * 9.0 + tile as f32 * 3.1, b * 5.0, 3, seed + 41);
     let mut base = mix3(st.root, st.tip, smoothstep(0.08, 0.9, b));

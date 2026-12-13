@@ -35,6 +35,8 @@ macro_rules! text2 {
 mod tune;
 mod rtx;
 mod streamline;
+mod trace;
+mod ambient;
 mod app;
 mod fish;
 mod flags;
@@ -74,8 +76,11 @@ Kullanım: pc-aquarium [seçenekler]
   --monitor N        Kullanılacak ekran (1 ana ekran, 2, ...); verilmezse menüde seçilen
   --span             Bütün ekranlara yay: tek geniş akvaryum
   --demo             Gerçek programlar yerine örnek veriyle çalış
-  --reef AD          Lagoon / Ember / Moonveil (R ile değiştir)
-  --tab 0..3         Panel sekmesi (tank, balık, ışık, GPU)
+  --reef AD          Lagoon / Ember / Moonveil / Abyss / Pacific / Kelp / Ruins (R ile değiştir)
+  --tab 0..7         0 Tank, 1 Balık, 2 Işık, 3 GPU, 4 Perf, 5 Canlılar, 6 Kamera, 7 Sahneler
+  --visitors 0..7    Kapalı, gezinti, kaplumbağa, kalamar, ahtapot, çekiç başlı, balina köpekbalığı, plezyozor
+  --wreck 0..3       Ortama göre, sol, sağ, kapalı
+  --prehistory       Tarih öncesi ziyaretçileri etkinleştir
   --controls         Çalışan akvaryumun denetimlerini aç
   --dynamic-fg       Dinamik kare üretimini 60 FPS hedefine ayarla
   --native           RTX eklentisi olmadan başlat
@@ -88,6 +93,9 @@ Kullanım: pc-aquarium [seçenekler]
   --fps SAYI         Saniyedeki kare sayısını sınırla (duvar kâğıdında varsayılan 30)
   --scale ORAN       Sahne çizim ölçeği (0.3-1.0); yavaş ekran kartlarında düşür
   --lang KOD         Arayüz dili: en, tr, de, fr, es, it, pt, ru (verilmezse Windows'unki)
+  --cinematic        Yay kamerasıyla başla
+  --camera CSV       Kip,yakınlaşma,kaydırma,eğim,hız,çekim,ızgara
+  --photo DOSYA.png  Kamera ayarlarıyla sade bir kare kaydet (en çok 4K)
   --shot DOSYA.png   Pencere açmadan tek kare çizip kaydet (--size GxY, --warm SANİYE)
   /s                 Ekran koruyucu olarak çalış (dosyayı .scr diye kopyalayınca)
 
@@ -99,14 +107,17 @@ const USAGE_EN: &str = "PC Aquarium Studio — your computer's fish tank
 
 Usage: pc-aquarium [options]
 
-  --wallpaper        Run as a live wallpaper behind the desktop icons
+  --wallpaper        Start behind desktop icons (default). Use --window for a window.
   --fullscreen       Open fullscreen
   --monitor N        Screen to use (1 is the main one, 2, ...); the menu choice by default
   --span             Stretch across all screens: one wide aquarium
   --demo             Use sample data instead of your real programs
-  --reef NAME        Lagoon / Ember / Moonveil (R cycles)
-  --tab 0..3         Open Tank, Fish, Light or GPU
-  --controls         Open the controls in the running aquarium or start a window
+  --reef NAME        Lagoon / Ember / Moonveil / Abyss / Pacific / Kelp / Ruins (R cycles)
+  --tab 0..7         0 Tank, 1 Fish, 2 Light, 3 GPU, 4 Perf, 5 Creatures, 6 Camera, 7 Scenes
+  --visitors 0..7    Off, roaming, turtle, squid, octopus, hammerhead, whale shark, plesiosaur
+  --wreck 0..3       Reef default, left, right, off
+  --prehistory       Include prehistoric visitors in the rotation
+  --controls         Show the dock in wallpaper mode
   --dynamic-fg       Enable the plugin's 60 FPS target
   --native           Skip the local RTX runtime
   --life             Jellies and lanternfish (J, disable with --no-life)
@@ -118,6 +129,9 @@ Usage: pc-aquarium [options]
   --fps N            Limit frames per second (30 by default as wallpaper)
   --scale RATIO      Scene render scale (0.3-1.0); lower it on slow graphics cards
   --lang CODE        Interface language: en, tr, de, fr, es, it, pt, ru (Windows' own by default)
+  --cinematic        Start with the Arc camera
+  --camera CSV       Mode,zoom,pan,tilt,speed,capture,grid
+  --photo FILE.png   Clean still using the camera settings (max 4K)
   --shot FILE.png    Render one frame without opening a window (--size WxH, --warm SECONDS)
   /s                 Run as a screensaver (when the file is copied as .scr)
 
@@ -143,6 +157,7 @@ struct Cli {
     mode: Mode,
     opts: Options,
     shot: Option<String>,
+    photo: bool,
     gallery: Option<String>,
     focus: Option<usize>,
     size: (u32, u32),
@@ -187,9 +202,10 @@ struct Cli {
 }
 
 fn parse_args() -> Result<Option<Cli>, String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    parse_options(std::env::args().skip(1).collect(),Settings::load())
+}
+fn parse_options(args:Vec<String>, saved:Settings)->Result<Option<Cli>,String>{
     // Önce kayıtlı ayarlar, sonra komut satırı: komut satırı baskındır.
-    let saved = Settings::load();
     // Dil en başta belirlenir: ayrıştırma hataları ve yardım metni de doğru dilde çıksın.
     // Sıra: `--lang`, yoksa uygulamada seçilip kaydedilen dil, o da yoksa Windows'un dili.
     lang::set(saved.lang);
@@ -199,9 +215,10 @@ fn parse_args() -> Result<Option<Cli>, String> {
         }
     }
     let mut cli = Cli {
-        mode: Mode::Window,
-        opts: Options { tune:saved.tune, tab:1, studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden, life: saved.life }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        mode: Mode::Wallpaper,
+        opts: Options { extras:saved.extras.clone(),layout:saved.layout, tune:saved.tune, tab:1, studio: scene::Studio { reef: saved.reef, glow: saved.glow, garden: saved.garden, life: saved.life }, demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
         shot: None,
+        photo: false,
         gallery: None,
         focus: None,
         size: (1920, 1080),
@@ -245,18 +262,22 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--wallpaper" | "-w" => cli.mode = Mode::Wallpaper,
             "--fullscreen" | "-f" => cli.mode = Mode::Fullscreen,
             "--native" => {},
+            "--prehistory" => cli.opts.tune.0[tune::PREHISTORY]=1,
             "--dynamic-fg" => cli.opts.tune.0[tune::DYNAMIC]=1,
+            "--visitors" => cli.opts.tune.0[tune::VISITORS]=(number(value("--visitors")?,"--visitors")? as u32).min(7),
+            "--wreck" => cli.opts.tune.0[tune::WRECK]=(number(value("--wreck")?,"--wreck")? as u32).min(3),
             "--tune" => cli.opts.tune=tune::Tune::parse(&value("--tune")?),
-            "--tab" => cli.opts.tab=(number(value("--tab")?,"--tab")? as usize).min(3),
+            "--tab" => cli.opts.tab=(number(value("--tab")?,"--tab")? as usize).min(7),
+            "--cinematic" => cli.opts.extras.camera=tune::camera::CameraSettings::demo(),
+            "--camera" => cli.opts.extras.camera=tune::camera::CameraSettings::parse(&value("--camera")?),
             "--window" => cli.mode = Mode::Window,
             "--controls" => {
-                cli.mode=Mode::Window;
                 cli.opts.tab=3;
                 cli.opts.panel=true;
             }
             "--reef" => {
                 cli.opts.studio.reef = scene::Reef::parse(&value("--reef")?)
-                    .ok_or_else(|| "Choose --reef lagoon, ember or moonveil".to_string())?;
+                    .ok_or_else(|| "Choose --reef lagoon, ember, moonveil, abyss, pacific, kelp or ruins".to_string())?;
             }
             "--no-glow" => cli.opts.studio.glow = false,
             "--no-garden" => cli.opts.studio.garden = false,
@@ -291,6 +312,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--seed" => cli.opts.seed = number(value("--seed")?, "--seed")? as u64,
             "--fps" => cli.fps = Some((number(value("--fps")?, "--fps")? as u32).clamp(1, 240)),
             "--shot" => cli.shot = Some(value("--shot")?),
+            "--photo" => {cli.photo=true; cli.shot=Some(value("--photo")?);}
             "--gallery" => cli.gallery = Some(value("--gallery")?),
             "--focus" => cli.focus = Some(number(value("--focus")?, "--focus")? as usize),
             "--time" => cli.time = number(value("--time")?, "--time")?,
@@ -421,6 +443,9 @@ fn parse_args() -> Result<Option<Cli>, String> {
         }
         i += 1;
     }
+    if cli.mode==Mode::Wallpaper && cli.shot.is_none() && cli.gallery.is_none() && cli.reel.is_none() && !cli.opts.demo && !args.iter().any(|arg|arg.eq_ignore_ascii_case("--tune")) {
+        tune::wallpaper_default(&mut cli.opts.tune);
+    }
     Ok(Some(cli))
 }
 
@@ -455,15 +480,20 @@ fn run_gallery(cli: &Cli, out: &str) -> Result<(), String> {
     match cli.focus {
         Some(i) => {
             let i = i.min(ALL_SPECIES.len() - 1);
-            let dir = Vec3::new(-1.0, 0.05, 0.35).normalize();
-            lists[i].push(FishInstance::new(Vec3::new(0.0, 0.2, 6.0), dir, Vec3::Y, 7.0, [time * 6.0, 0.8, 0.0, time * 3.0], [1.0, 1.0, 1.0, 0.0]));
+            let dir = Vec3::new(-1.0, 0.02, 0.15).normalize();
+            let mut fish=FishInstance::new(Vec3::new(-0.68, -0.71, 4.0), dir, Vec3::Y, 9.48, [time * 3.5, 0.68, 0.0, time * 2.5], [1.0, 1.0, 1.0, 0.0]);
+            if cli.feed {fish.bite=[0.94;2];}
+            fish.identify(ALL_SPECIES[i], 143+i as u32, 600., time);
+            lists[i].push(fish);
         }
         None => {
             for (i, list) in lists.iter_mut().enumerate() {
                 let (col, row) = ((i % 4) as f32, (i / 4) as f32);
                 let pos = Vec3::new(-6.3 + col * 4.2, 2.3 - row * 3.0, 2.0);
                 let dir = Vec3::new(if i % 2 == 0 { -1.0 } else { 1.0 }, 0.0, 0.25).normalize();
-                list.push(FishInstance::new(pos, dir, Vec3::Y, 3.3, [i as f32 * 1.3 + time * 6.0, 0.7, 0.0, time * 3.0], [1.0, 1.0, 1.0, 0.0]));
+                let mut fish=FishInstance::new(pos, dir, Vec3::Y, 3.3, [i as f32 * 1.3 + time * 6.0, 0.7, 0.0, time * 3.0], [1.0, 1.0, 1.0, 0.0]);
+                fish.identify(ALL_SPECIES[i], 143+i as u32, 600., time);
+                list.push(fish);
             }
         }
     }
@@ -712,7 +742,10 @@ fn run_shot(cli: &Cli, out: &str) -> Result<(), String> {
         }
     }
     sys::memory_mark("ısınma bitti", "warm-up done");
-    let (w, h, img) = core.shot();
+    let (w, h, img) = if cli.photo {core.photo()}else{core.shot()};
+    if core.gpu.errors.load(Ordering::Relaxed)>0 {
+        return Err("GPU validation failed while rendering the preview".into());
+    }
     sys::memory_mark("ilk kare çizildi", "first frame drawn");
     gfx::renderer::save_png(std::path::Path::new(out), w, h, &img)?;
     if cli.list {
@@ -765,7 +798,7 @@ fn run_shot(cli: &Cli, out: &str) -> Result<(), String> {
 enum UserEvent {
     Tray(TrayCmd),
     /// Yenileme sayacından haber: kare zamanı.
-    Vsync,
+    Vsync(i64,i64),
 }
 
 struct Win {
@@ -811,6 +844,7 @@ impl Tap {
 }
 
 struct App {
+    ambient:ambient::Ambient,
     cli: Cli,
     /// Duvar kâğıdının ve tam ekranın gösterileceği ekran: biri ya da hepsi.
     screen: Choice,
@@ -838,6 +872,7 @@ struct App {
     check_t: Instant,
     covered: bool,
     sleeping: bool,
+    manual_pause: bool,
     test_cover: Option<Window>,
     timing: tune::FrameTimes,
     selftest_done: bool,
@@ -849,7 +884,11 @@ struct App {
     errors_seen: u32,
     error_streak: u32,
     /// Tanılama: her karenin sunulduğu an ve o sırada bileştiricinin bildirdiği yenileme anı (sayaç adımı).
+    trace:Option<trace::Trace>,
     pace: Vec<(i64, i64)>,
+    // Redirected stderr can block for an entire refresh. Keep periodic benchmark
+    // messages off the output path and emit them in order when the run ends.
+    diagnostics: String,
     /// Kare sınırını ekran yenilemesine kilitleyen sayaç (ilk gerektiğinde başlatılır).
     ticker: Option<sys::vsync::Ticker>,
     ticker_tried: bool,
@@ -891,6 +930,8 @@ impl App {
     fn new(cli: Cli, proxy: EventLoopProxy<UserEvent>) -> App {
         let now = Instant::now();
         App {
+            ambient:Default::default(),
+            trace:trace::Trace::new(cli.exit_after),
             mode: cli.mode,
             screen: cli.screen.unwrap_or(cli.saved_screen),
             cli,
@@ -916,6 +957,7 @@ impl App {
             check_t: now,
             covered: false,
             sleeping:false,
+            manual_pause:false,
             test_cover:None,
             timing:Default::default(),
             selftest_done: false,
@@ -925,6 +967,7 @@ impl App {
             errors_seen: 0,
             error_streak: 0,
             pace: Vec::new(),
+            diagnostics: String::new(),
             ticker: None,
             ticker_tried: false,
             tick_due: false,
@@ -1019,7 +1062,7 @@ impl App {
         core.hud.dock.launcher=mode!=Mode::Saver;
         if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){core.hud.dock.page=if mode==Mode::Wallpaper{1}else{2};}
         core.hud.dock.wallpaper_rtx=mode==Mode::Wallpaper && rtx::ready();
-        core.hud.dock.drag=None;
+        core.hud.dock.release_pointer();
         core.hud.dock.nr_active=false;
         core.hud.dock.automatic=false;
         core.hud.dock.pending=false;
@@ -1063,7 +1106,7 @@ impl App {
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { tune:core.hud.dock.tune, reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, life: core.studio.life, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { extras:core.hud.dock.extras(),layout:core.hud.dock.floating.layout, tune:core.hud.dock.tune, reef: core.studio.reef, glow: core.studio.glow, garden: core.studio.garden, life: core.studio.life, labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
         }
     }
 
@@ -1137,6 +1180,12 @@ impl App {
             return;
         }
         let before = self.mode;
+        if mode==Mode::Wallpaper && before!=mode && !self.cli.opts.demo {
+            if let Some(core)=&mut self.core {
+                tune::wallpaper_default(&mut core.hud.dock.tune);
+                self.cli.opts.tune=core.hud.dock.tune;
+            }
+        }
         self.close_window();
         if let Err(e) = self.open(el, mode) {
             note!("kip değiştirilemedi: {}", "could not switch mode: {}", e);
@@ -1157,7 +1206,7 @@ impl App {
     }
 
     fn sync_flags(&self) {
-        let mut f = 0;
+        let mut f = if self.manual_pause { sys::tray::F_PAUSED } else { 0 };
         if self.mode == Mode::Wallpaper {
             f |= F_WALLPAPER;
         }
@@ -1183,18 +1232,28 @@ impl App {
 
     fn command(&mut self, el: &ActiveEventLoop, cmd: TrayCmd) {
         match cmd {
-            TrayCmd::OpenControls => {
-                if self.mode==Mode::Wallpaper {self.switch(el,Mode::Window);}
+            TrayCmd::TogglePause => {
+                self.manual_pause = !self.manual_pause;
+                self.check_t = Instant::now() - Duration::from_secs(1);
+                if let Some(c) = &mut self.core {
+                    c.hud.dock.paused = self.manual_pause;
+                    c.hud.dock.release_pointer();
+                }
+                if self.cli.exit_after.is_some() {
+                    eprintln!("Manual pause={} elapsed={:.3} frames={} sim={:.4}",self.manual_pause,
+                        self.started.elapsed().as_secs_f64(),self.frames,self.core.as_ref().map_or(0.,|c|c.time));
+                }
+            }
+            TrayCmd::EnsureWallpaper | TrayCmd::OpenControls => {
+                if self.mode!=Mode::Wallpaper {self.switch(el,Mode::Wallpaper);}
+                if matches!(cmd,TrayCmd::EnsureWallpaper){ self.sync_flags(); return; }
                 if let Some(core)=&mut self.core{
                     core.hud.panel=true;
                     core.hud.dock.tab=3;
-                    core.hud.dock.drag=None;
+                    core.hud.dock.change_rows(0);
                     core.hud.dock.clear();
                 }
-                if let Some(win)=&self.win {
-                    win.window.set_minimized(false);
-                    win.window.focus_window();
-                }
+
                 self.check_t=Instant::now()-Duration::from_secs(1);
             }
             TrayCmd::ToggleWallpaper => self.want = Some(if self.mode == Mode::Wallpaper { Mode::Window } else { Mode::Wallpaper }),
@@ -1212,10 +1271,14 @@ impl App {
                 }
                 self.save_settings();
             }
-            TrayCmd::Reef | TrayCmd::Glow | TrayCmd::Garden | TrayCmd::Life => {
+            TrayCmd::Reef | TrayCmd::SetReef(_) | TrayCmd::Glow | TrayCmd::Garden | TrayCmd::Life => {
                 if let Some(core) = &mut self.core {
                     let look = &mut core.studio;
                     let text = match cmd {
+                        TrayCmd::SetReef(choice) => {
+                            look.reef = choice;
+                            choice.name()
+                        }
                         TrayCmd::Reef => {
                             look.reef = look.reef.next();
                             look.reef.name()
@@ -1235,6 +1298,7 @@ impl App {
                     };
                     core.hud.say(text.to_string());
                     self.cli.opts.studio = *look;
+                    if let Some(rt)=self.win.as_mut().and_then(|w|w.rt.as_mut()){rt.cut_scene();}
                 }
                 self.save_settings();
             }
@@ -1255,7 +1319,7 @@ impl App {
                     match cmd {
                         TrayCmd::Labels => core.hud.cycle_labels(),
                         TrayCmd::Panel => {
-                            core.hud.dock.drag=None;
+                            core.hud.dock.release_pointer();
                             core.hud.panel = !core.hud.panel;
                             let text = core.hud.t(if core.hud.panel { Msg::PanelOn } else { Msg::PanelOff });
                             core.hud.say(text.to_string());
@@ -1280,9 +1344,9 @@ impl App {
         let Some(core) = &mut self.core else { return };
         let path = pictures_path();
         // Bildirimler ve imleç kartı görüntüye girmesin diye kare yeniden çizilir.
-        let (w,h,img)=self.win.as_ref().and_then(|w|w.rt.as_ref()).and_then(|rt|rt.shot(core)).unwrap_or_else(||core.shot());
-        let text = match gfx::renderer::save_png(&path, w, h, &img) {
-            Ok(()) => lang::fill(core.hud.t(Msg::Saved), &[&path.display().to_string()]),
+        let (w,h,img)=if core.hud.dock.camera.clean(){core.photo()}else{self.win.as_ref().and_then(|w|w.rt.as_ref()).and_then(|rt|rt.shot(core)).unwrap_or_else(||core.shot())};
+        let text = match tune::camera::save_photo(&path, w, h, &img) {
+            Ok(path) => lang::fill(core.hud.t(Msg::Saved), &[&path.display().to_string()]),
             Err(e) => lang::fill(core.hud.t(Msg::NotSaved), &[&e.to_string()]),
         };
         core.hud.say(text);
@@ -1292,6 +1356,9 @@ impl App {
     fn interval(&self) -> Duration {
         if self.hidden {
             return Duration::from_millis(200);
+        }
+        if self.mode==Mode::Wallpaper && self.win.as_ref().is_some_and(|w|w.rt.is_some()) && self.core.as_ref().is_some_and(|c|c.hud.dock.tune.0[tune::DYNAMIC]!=0) {
+            return Duration::from_secs_f64(1./60.);
         }
         match self.cli.fps.or_else(||self.core.as_ref().map(|c|c.hud.dock.tune.0[tune::CAP])) {
             Some(f) => Duration::from_secs_f64(1.0 / f as f64),
@@ -1307,13 +1374,19 @@ impl App {
         if wanted && self.ticker.is_none() && !self.ticker_tried {
             self.ticker_tried = true;
             let proxy = self.proxy.clone();
-            self.ticker = sys::vsync::Ticker::spawn(move || {
-                let _ = proxy.send_event(UserEvent::Vsync);
+            self.ticker = sys::vsync::Ticker::spawn(move |due,wake| {
+                let _ = proxy.send_event(UserEvent::Vsync(due,wake));
             });
         }
         let ticker = self.ticker.as_ref()?;
         let step = if wanted { ticker.hz().and_then(|hz| sys::vsync::divisor(hz, 1.0 / interval.as_secs_f32()).map(|k| (k, k as f32 / hz))) } else { None };
         // Sayaç yanıt vermezken de çalışır bırakılır: düzeldiğini ancak böyle anlar.
+        // A fractional divisor such as 144 Hz / 60 cannot be paced by skipping
+        // whole refreshes at a fixed rate. Use the deadline timer in that case.
+        let wallpaper_fg = self.mode == Mode::Wallpaper && self.win.as_ref().is_some_and(|w| w.rt.is_some())
+            && self.core.as_ref().is_some_and(|c| c.hud.dock.tune.0[tune::DYNAMIC] != 0);
+        let step=step.filter(|(_,s)| !wallpaper_fg || (*s-1./60.).abs()<0.0006);
+        ticker.align_output(wallpaper_fg);
         ticker.set_step(step.map(|s| s.0).unwrap_or(0));
         if !ticker.healthy() || now < self.vsync_hold {
             return None;
@@ -1328,8 +1401,18 @@ impl App {
         let Some(core) = &mut self.core else { return };
         let pos = wallpaper::cursor_on_desktop(hwnd as _).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < rect.2 && p.1 < rect.3);
         core.cursor = pos.map(|p| (p.0 as f32, p.1 as f32));
-        if let Some((x, y)) = self.left_tap.update(wallpaper::left_button_down(), pos, now) {
-            core.click(x as f32, y as f32, false);
+        let down=wallpaper::left_button_down();
+        let first=down && !self.left_tap.down;
+        let tap=self.left_tap.update(down,pos,now);
+        let dock=&mut core.hud.dock;
+        if first && core.cursor.is_some_and(|at|dock.floating.begin(at)) {
+            self.left_tap.press=None;
+        }
+        if dock.floating.moving() {
+            if let Some(at)=core.cursor { dock.floating.motion(at); }
+            if !down { dock.release_pointer(); }
+        } else if let Some((x,y))=tap {
+            core.click(x as f32,y as f32,false);
         }
         // Sağ tık masaüstünün kendi menüsünü açar; bu modda balıkları orta tık ürkütür.
         if let Some((x, y)) = self.middle_tap.update(wallpaper::middle_button_down(), pos, now) {
@@ -1349,7 +1432,8 @@ impl App {
             match self.mode {
                 Mode::Wallpaper => args.push("--wallpaper".to_string()),
                 Mode::Fullscreen => args.push("--fullscreen".to_string()),
-                Mode::Window | Mode::Saver => {}
+                Mode::Window => args.push("--window".to_string()),
+                Mode::Saver => {}
             }
             note!("ekran kartı aygıtı kayboldu; akvaryum yeniden başlatılıyor ({}. deneme)", "graphics device lost; restarting the aquarium (attempt {})", count);
             if rtx::ready(){args.push("--native".into())}
@@ -1358,14 +1442,82 @@ impl App {
         el.exit();
     }
 
+    fn check_visibility(&mut self,now:Instant){
+        if !self.cli.no_throttle && !self.cli.selftest && now.saturating_duration_since(self.check_t)>=Duration::from_millis(300) {
+            self.check_t=now;
+            self.covered=self.win.as_ref().is_some_and(|win|match self.mode{
+                Mode::Wallpaper=>wallpaper::desktop_covered(win.hwnd as _,&win.parts),
+                Mode::Window|Mode::Fullscreen=>wallpaper::window_covered(win.hwnd as _),
+                Mode::Saver=>false
+            });
+        }
+    }
+
+    // Wallpaper windows do not receive click events. While parked, check only
+    // the Resume target on a button edge. Never feed, drag, or edit a setting.
+    fn check_resume(&mut self, el: &ActiveEventLoop, now: Instant) {
+        let down = wallpaper::left_button_down();
+        if down == self.left_tap.down { return; }
+        let pos = self.win.as_ref().and_then(|w| wallpaper::cursor_on_desktop(w.hwnd as _));
+        let on_button = pos.filter(|&(x,y)| self.core.as_ref().is_some_and(|c|
+            c.hud.panel && c.hud.dock.over_pause((x as f32,y as f32))));
+        if self.left_tap.update(down,on_button,now).is_some() {
+            self.command(el,TrayCmd::TogglePause);
+        }
+    }
+
+    // Commit the Resume label once before parking. Skip this entirely for
+    // hidden/covered scenes, startup, and an aquarium without a visible dock.
+    fn show_resume(&mut self) {
+        if self.hidden || self.covered || self.frames == 0 { return; }
+        let (Some(win), Some(c)) = (&mut self.win, &mut self.core) else {return};
+        if !c.hud.panel {return;}
+        if let Some(rt) = &mut win.rt {
+            rt.cut_scene();
+            rt.begin(win.window.has_focus());
+            if let Err(e) = rt.draw(c).and_then(|_|rt.present_tick(c,false,None).map(|_|())) {
+                eprintln!("Moonveil pause display: {e}");
+            }
+        } else if let Ok(frame) = win.surface.get_current_texture() {
+            let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(win.view_format), ..Default::default()
+            });
+            c.render(&view);
+            frame.present();
+        }
+    }
+
     fn frame(&mut self, el: &ActiveEventLoop) {
+        if self.manual_pause || self.sleeping {return;}
+        if let Some(t)=&mut self.trace {t.sample.enter=sys::vsync::qpc();}
+        self.frame_inner(el);
+        if let Some(t)=&mut self.trace {t.end();}
+    }
+
+    fn frame_inner(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
+        if let (Some(core),Some(rt))=(&mut self.core,self.win.as_mut().and_then(|w|w.rt.as_mut())) {
+            if !self.hidden && !self.sleeping {
+                match rt.present_tick(core,self.cli.exit_after.is_some() && self.cli.opts.demo,self.trace.as_mut().map(|t|&mut t.sample)) {
+                    Ok(Some(generated))=>{
+                        if self.cli.exit_after.is_some(){
+                            if let Some(t)=sys::vsync::timing(){self.pace.push((sys::vsync::qpc(),t.vblank));}
+                            rt.output_diagnostics(&mut self.diagnostics);
+                        }
+                        if generated {return;}
+                    }
+                    Ok(None)=>{}
+                    Err(e)=>{eprintln!("Wallpaper FG present failed: {e}");el.exit();return;}
+                }
+            }else{return;}
+        }
         let mut dt = now.duration_since(self.last).as_secs_f32();
         if self.frames>60 && dt>0. {self.timing.push(dt);}
         self.last = now;
         // Kareler yenilemeye kilitliyken ekranda eşit aralıklarla görünür; ölçülen süredeki küçük
         // oynamalar (iş parçacığının uyanma gecikmesi) harekete yansımasın.
         if let Some(step) = self.locked {
+            let step=if self.core.as_ref().is_some_and(|c|c.hud.dock.interpolating) {step*(dt/step).round().clamp(1.,3.)} else {step};
             if (dt - step).abs() < step * 0.25 {
                 dt = step;
             }
@@ -1391,8 +1543,15 @@ impl App {
         }
         if let Some(action)=self.core.as_mut().and_then(|c|c.hud.dock.action.take()){
             self.command(el,action);
+            if self.manual_pause {return;}
         }
         if let Some(core)=&mut self.core{
+            if core.process_scene() {
+                self.cli.opts.studio=core.studio;
+                self.cli.opts.tod=core.tod();
+                self.cli.opts.labels=core.hud.labels;
+                if let Some(rt)=self.win.as_mut().and_then(|w|w.rt.as_mut()){rt.cut_scene();}
+            }
             if core.hud.dock.dirty && core.hud.dock.drag.is_none(){
                 core.hud.dock.dirty=false;
                 let t=core.hud.dock.tune;
@@ -1402,20 +1561,78 @@ impl App {
                     self.cli.opts.scale=Some(t.factor(tune::SCALE));
                 }
                 self.cli.opts.tune=t;
+                self.cli.opts.extras=core.hud.dock.extras();
+                self.sync_flags();
+                self.save_settings();
+            }
+        }
+        if let Some(core)=&mut self.core {
+            if std::mem::take(&mut core.hud.dock.layout_dirty) {
+                self.cli.opts.layout=core.hud.dock.floating.layout;
                 self.save_settings();
             }
         }
         marks[1] = Instant::now();
         let (Some(win), Some(core)) = (&mut self.win, &mut self.core) else { return };
         if let Some(rt)=&mut win.rt{if !self.hidden{rt.begin(win.window.has_focus())}}
+        core.hud.dock.monitor.cpu_start=Some(Instant::now());
         core.tick(dt);
         marks[2] = Instant::now();
         if self.hidden || win.config.width < 2 || win.config.height < 2 {
             return;
         }
+        if win.rt.is_none(){core.hud.dock.monitor.cpu_sample();}
         if let Some(rt)=&mut win.rt {
             if let Err(e)=rt.draw(core){eprintln!("Studio DX12 presentation failed: {e}");el.exit();return}
             self.frames+=1;self.fps_n+=1;
+            if self.cli.exit_after.is_some() {
+                if !core.hud.dock.interpolating {
+                    if let Some(t)=sys::vsync::timing() {self.pace.push((sys::vsync::qpc(),t.vblank));}
+                }
+                if self.frames % 150 == 0 {
+                    let d=&core.hud.dock;
+                    use std::fmt::Write as _;
+                    let _ = writeln!(self.diagnostics,"RTX sample frame={} base={:.2} presented={} dxr={} ray_ms={:.3} neural={} neural_ms={:.3} dynamic={}",
+                        self.frames,d.fps,d.actual,d.tracing,d.ray_ms,d.nr_active,d.neural_ms,d.automatic);
+                    let (cpu,gpu)=d.monitor.times();
+                    let _ = writeln!(self.diagnostics,"Aquarium cost cpu_ms={cpu:.3} gpu_ms={gpu:.3} scene={}x{} rays={} cap={}",d.rendered.0,d.rendered.1,d.monitor.effective_samples,d.monitor.cap(d.tune));
+                    let _ = writeln!(self.diagnostics,"Output sample sec={:.4} count={} fps={:.3} low1={:.3} low01={:.3}",self.started.elapsed().as_secs_f64(),rt.output.count,d.measured,d.output_lows.0,d.output_lows.1);
+                }
+            }
+            if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_NEURAL").is_some(){
+                let n=self.frames;
+                if n==1 {core.hud.dock.page=1;}
+                if n==32 || n==42 {
+                    if let Some((w,h,img))=rt.shot(core){
+                        gfx::renderer::save_png(std::path::Path::new(&format!("dock-{n}.png")),w,h,&img).unwrap();
+                    }
+                    if n==32 {
+                        if let Some([x,y,w,h])=core.hud.panel_rect {
+                            let s=w/278.;
+                            core.hud.dock.press((x+w-50.*s,y+h-25.*s));
+                        }
+                    }
+                }
+                if n==48 {core.frozen=true;core.hud.panel=false;core.hud.dock.launcher=false;}
+                if [48,144,304].contains(&n){rt.probe(core,n as u64);}
+                if [144,176,304,432,560,688,816].contains(&n) {
+                    if let Some((w,h,img))=rt.shot(core){
+                        gfx::renderer::save_png(std::path::Path::new(&format!("nr-{n}.png")),w,h,&img).unwrap();
+                    }
+                    let _=std::fs::copy("RTXMFG-Universal.status.json",format!("nr-{n}.json"));
+                    eprintln!("NR {n} renderer={:?} sr={} active={} size={:?} passes={} stage={}",core.renderer.size(),core.hud.dock.sr,core.hud.dock.nr_active,core.hud.dock.nr_size,core.hud.dock.live_passes,core.hud.dock.live_stage);
+                }
+                let t=&mut core.hud.dock.tune.0;
+                match n{
+                    176=>t[tune::ENABLE]=1,
+                    304=>{t[tune::NR]=100;t[tune::STRUCTURE]=100;t[tune::TONE]=100;}
+                    432=>t[tune::PASSES]=2,
+                    560=>{t[tune::PASSES]=1;t[tune::STAGE]=1;}
+                    688=>t[tune::ENABLE]=0,
+                    816=>{el.exit();return}
+                    _=>{}
+                }
+            }
             if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_RAYS").is_some(){
                 let n=self.frames;
                 if n==40 {core.frozen=true;}
@@ -1683,6 +1900,9 @@ impl App {
             return;
         }
         self.reported = true;
+        if !self.diagnostics.is_empty() {
+            let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), self.diagnostics.as_bytes());
+        }
         if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_STEADY").is_some(){
             if let (Some(core),Some(rt))=(&self.core,self.win.as_ref().and_then(|w|w.rt.as_ref())){
                 if let Some((w,h,img))=rt.shot(core){
@@ -1690,7 +1910,15 @@ impl App {
                 }
             }
         }
+        if let Some(rt)=self.win.as_mut().and_then(|w|w.rt.as_mut()){
+            let (one,point)=rt.output.times.lows();
+            eprintln!("Wallpaper FG output count={} generated={} fps={:.2} lows 1%={one:.2} 0.1%={point:.2}",rt.output.count,rt.output.generated,rt.output.rate);
+        }
         self.report_pacing();
+        if let Some(c)=&self.core {
+            eprintln!("Profile reef={} glow={} garden={} life={} tab={} tune={}",c.studio.reef.name(),c.studio.glow,c.studio.garden,c.studio.life,c.hud.dock.tab,c.hud.dock.tune.save());
+        }
+        if let Some(t)=&self.trace{ if let Err(e)=t.flush(){eprintln!("Trace failed: {e}");} }
         let (one,point)=self.timing.lows();
         eprintln!("Rolling base FPS lows: 1% {one:.2}, 0.1% {point:.2}");
         let secs = self.started.elapsed().as_secs_f32();
@@ -1757,7 +1985,8 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Tray(cmd) => self.command(el, cmd),
-            UserEvent::Vsync => {
+            UserEvent::Vsync(due,wake) => {
+                if let Some(t)=&mut self.trace { t.dispatch(due,wake); }
                 if let Some(t) = &self.ticker {
                     t.ack();
                 }
@@ -1805,21 +2034,28 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 } else if let Some(core) = &mut self.core {
                     core.cursor = Some((position.x as f32, position.y as f32));
+                    core.hud.dock.floating.motion((position.x as f32,position.y as f32));
                     core.hud.dock.slide(position.x as f32);
                 }
             }
             WindowEvent::CursorLeft { .. } => {
                 if let Some(core) = &mut self.core {
                     core.cursor = None;
+                    core.hud.dock.release_pointer();
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Released, button:MouseButton::Left,.. } | WindowEvent::Focused(false) => {
-                if let Some(core)=&mut self.core {core.hud.dock.drag=None;}
+                if let Some(core)=&mut self.core {core.hud.dock.release_pointer();}
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
                 if saver {
                     note!("ekran koruyucu: fareye basıldı, kapanıyor", "screensaver: a mouse button was pressed, closing");
                     el.exit();
+                } else if self.manual_pause {
+                    if button == MouseButton::Left && self.mode != Mode::Wallpaper &&
+                        self.core.as_ref().is_some_and(|c| c.hud.panel && c.cursor.is_some_and(|p|c.hud.dock.over_pause(p))) {
+                        self.command(el,TrayCmd::TogglePause);
+                    }
                 } else if let Some(core) = &mut self.core {
                     if let Some((x, y)) = core.cursor {
                         match button {
@@ -1837,6 +2073,11 @@ impl ApplicationHandler<UserEvent> for App {
                     el.exit();
                     return;
                 }
+                if let Some(core) = &mut self.core {
+                    if core.hud.panel && core.hud.dock.preset_key(event.logical_key.as_ref(), event.text.as_deref()) {
+                        return;
+                    }
+                }
                 match event.logical_key.as_ref() {
                     Key::Named(NamedKey::Escape) => {
                         if self.mode == Mode::Fullscreen {
@@ -1845,6 +2086,7 @@ impl ApplicationHandler<UserEvent> for App {
                             el.exit();
                         }
                     }
+                    Key::Named(NamedKey::Pause) => self.command(el,TrayCmd::TogglePause),
                     Key::Named(NamedKey::F11) => self.command(el, TrayCmd::Fullscreen),
                     Key::Named(NamedKey::F12) => self.command(el, TrayCmd::Screenshot),
                     Key::Named(NamedKey::F1) => {
@@ -1856,7 +2098,7 @@ impl ApplicationHandler<UserEvent> for App {
                         "p" => {
                             if let Some(core)=&mut self.core{
                                 core.hud.dock.tab=if core.hud.panel && core.hud.dock.tab==1 {3}else{1};
-                                core.hud.panel=true;core.hud.dock.drag=None;core.hud.dock.clear();
+                                core.hud.panel=true;core.hud.dock.change_rows(0);
                             }
                             self.sync_flags();
                         },
@@ -1895,7 +2137,11 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             // Pencere boyutlandırılırken olay döngüsü durur; çizim buradan sürer.
-            WindowEvent::RedrawRequested => self.frame(el),
+            WindowEvent::RedrawRequested => {
+                if self.mode!=Mode::Wallpaper || !self.core.as_ref().is_some_and(|c|c.hud.dock.interpolating){
+                    self.frame(el)
+                }
+            }
             _ => {}
         }
     }
@@ -1947,16 +2193,16 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
-        if !self.cli.no_throttle && !self.cli.selftest && now.duration_since(self.check_t)>=Duration::from_millis(300) {
-            self.check_t=now;
-            self.covered=self.win.as_ref().is_some_and(|win|match self.mode{
-                Mode::Wallpaper=>wallpaper::desktop_covered(win.hwnd as _,&win.parts),
-                Mode::Window|Mode::Fullscreen=>wallpaper::window_covered(win.hwnd as _),
-                Mode::Saver=>false
-            });
-        }
-        let pause=self.hidden || self.covered;
+        let defer_check=!self.manual_pause && self.tick_due && !self.sleeping && !self.hidden && self.mode==Mode::Wallpaper &&
+            self.core.as_ref().is_some_and(|c|c.hud.dock.interpolating);
+        if !defer_check {self.check_visibility(now);}
+        let listen = self.mode == Mode::Wallpaper && !self.covered && !self.hidden &&
+            self.manual_pause && self.core.as_ref().is_some_and(|c| c.hud.panel);
+        if listen && self.sleeping { self.check_resume(el,now); }
+        let pause = self.manual_pause || self.hidden || self.covered;
         if pause!=self.sleeping {
+            if self.manual_pause {self.show_resume();}
+            self.timing.clear();
             self.sleeping=pause;
             if let Some(c)=&self.core{c.pause_sampling(pause);}
             if self.cli.exit_after.is_some(){eprintln!("Pause={pause} at frame {}",self.frames);}
@@ -1967,12 +2213,27 @@ impl ApplicationHandler<UserEvent> for App {
             self.ticking=false;
             self.tick_due=false;
             self.left_tap=Tap::default();
+            if let Some(core)=&mut self.core { core.hud.dock.release_pointer(); }
             self.middle_tap=Tap::default();
             if let Some(rt)=self.win.as_mut().and_then(|w|w.rt.as_mut()){rt.reset_history();}
         }
+        if let Some(c)=self.core.as_mut() {
+            self.ambient.set(c.hud.dock.volume, pause || self.hidden);
+            c.hud.dock.sound_error=self.ambient.unavailable();
+        }
         if pause {
             if let Some(t)=&self.ticker {t.set_step(0);}
-            el.set_control_flow(ControlFlow::WaitUntil(now+Duration::from_millis(300)));
+            // Automatic coverage uses the usual slow probe. Explicit pause can
+            // wait indefinitely unless the wallpaper dock must accept a click.
+            let control = if listen {
+                ControlFlow::WaitUntil(now+Duration::from_millis(32))
+            } else if self.manual_pause && self.cli.exit_after.is_none() &&
+                      (self.mode != Mode::Wallpaper || !self.core.as_ref().is_some_and(|c|c.hud.panel)) {
+                ControlFlow::Wait
+            } else {
+                ControlFlow::WaitUntil(now+Duration::from_millis(300))
+            };
+            el.set_control_flow(control);
             return;
         }
         let interval = self.interval();
@@ -1994,12 +2255,20 @@ impl ApplicationHandler<UserEvent> for App {
                     self.paced.0 += 1;
                 } else {
                     self.locked = None;
-                    self.vsync_hold = now + Duration::from_secs(3);
+                    // A long wallpaper startup or transient desktop stall
+                    // only needs a few timer ticks for the DWM clock to relock.
+                    let wallpaper_fg = self.mode == Mode::Wallpaper && self.core.as_ref().is_some_and(|c| c.hud.dock.interpolating);
+                    self.vsync_hold = now + if wallpaper_fg { interval * 4 } else { Duration::from_secs(3) };
                     self.paced.1 += 1;
                 }
                 self.tick_due = false;
                 self.frame(el);
-                self.next = now + interval * 3;
+                // Check coverage in the slack after a submitted frame. Paused and
+                // startup paths still check immediately without waiting for a tick.
+                if defer_check {self.check_visibility(Instant::now());}
+                // Give a pending notification time to reach the event loop
+                // when resource creation blocked it past the old deadline.
+                self.next = (now + interval * 3).max(Instant::now() + interval);
             }
             el.set_control_flow(ControlFlow::WaitUntil(self.next));
             return;
@@ -2015,6 +2284,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.paced.1 += 1;
             }
             self.frame(el);
+            if defer_check {self.check_visibility(Instant::now());}
             // Geç kalındıysa arayı kapatmak için art arda kare çizilmez: ritim yeniden kurulur.
             self.next += interval;
             if self.next <= now {
@@ -2061,10 +2331,11 @@ fn main() {
         return;
     }
 
-    if std::env::args().any(|s|s=="--controls") && cli.exit_after.is_none() && sys::tray::open_existing_controls() {
-        return;
-    }
-    rtx::prepare(cli.opts.tune);
+    let _wallpaper_guard=if cli.mode==Mode::Wallpaper && cli.exit_after.is_none() && !cli.selftest && !cli.opts.demo && std::env::var_os("PC_AQUARIUM_RELAUNCH").is_none(){
+        let Some(guard)=sys::tray::claim_wallpaper(std::env::args().any(|x|x.eq_ignore_ascii_case("--controls"))) else{return};
+        Some(guard)
+    }else{None};
+    rtx::prepare(cli.opts.tune,cli.mode==Mode::Wallpaper);
     let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(l) => l,
         Err(e) => {
@@ -2129,6 +2400,16 @@ mod tests {
     use super::*;
 
     /// Yardım metninin iki dili aynı seçenekleri, aynı sırayla anlatmalı.
+    #[test]
+    fn wallpaper_by_default_and_explicit_modes_are_respected(){
+        let mode=|args:&[&str]| parse_options(args.iter().map(|s|s.to_string()).collect(),Settings::default()).unwrap().unwrap().mode;
+        assert_eq!(mode(&[]),Mode::Wallpaper);
+        assert_eq!(mode(&["--controls"]),Mode::Wallpaper);
+        assert_eq!(mode(&["--wallpaper","--controls"]),Mode::Wallpaper);
+        assert_eq!(mode(&["--window","--controls"]),Mode::Window);
+        assert_eq!(mode(&["--fullscreen"]),Mode::Fullscreen);
+        assert_eq!(mode(&["/s"]),Mode::Saver);
+    }
     #[test]
     fn both_help_texts_list_the_same_options() {
         let options = |text: &str| -> Vec<String> { text.lines().filter_map(|l| l.split_whitespace().next()).filter(|w| w.starts_with("--") || *w == "/s").map(|w| w.to_string()).collect() };

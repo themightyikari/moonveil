@@ -18,7 +18,7 @@ fn caustics(wp: vec3<f32>) -> f32 {
     let depth = max(G.amb_up.w - wp.y, 0.0);
     let c = textureSampleLevel(caustic_tex, samp_repeat, q * 0.083, 0.0).r;
     let focus = smoothstep(0.0, 2.5, depth);
-    return mix(1.0, c, focus * G.sun_col.w);
+    return mix(1.0, c, focus * G.sun_col.w * (1.0 - smoothstep(10.,34.,-wp.z)));
 }
 
 // Geniş, yumuşak ışık hüzmeleri (0..1).
@@ -68,4 +68,16 @@ fn apply_fog(col: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
 fn fog_transmittance(wp: vec3<f32>) -> f32 {
     let d = max(length(wp - G.cam_pos.xyz) - G.water_mid.w, 0.0);
     return exp(-d * G.absorb.g);
+}
+
+// A signed giant length tracks the travel direction. The widening eddies
+// are strongest within the first half body-length above the bed.
+fn wake_strength(p: vec3<f32>) -> f32 {
+    let len = abs(G.wake.w);
+    if (len < 0.01) { return 0.; }
+    let q = (p - G.wake.xyz) / max(len, 0.25);
+    let trail = -q.x * sign(G.wake.w);
+    let band = q.z / (0.16 + 0.15 * max(trail, 0.0));
+    let heave = 1.0 - smoothstep(0.18, 0.95, -q.y);
+    return smoothstep(-0.10, 0.4, trail) * (1. - smoothstep(0.53, 1.62, trail)) * exp(-band*band) * heave;
 }

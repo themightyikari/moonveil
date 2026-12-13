@@ -254,6 +254,8 @@ texts! {
     FishGrouper: "Grouper", "Orfoz", "Zackenbarsch", "Mérou", "Mero", "Cernia", "Garoupa", "Групер";
     FishShark: "Blacktip reef shark", "Köpekbalığı", "Schwarzspitzen-Riffhai", "Requin à pointes noires", "Tiburón de puntas negras", "Squalo pinna nera", "Tubarão-de-pontas-negras", "Рифовая акула";
     FishWhale: "Humpback whale", "Kambur balina", "Buckelwal", "Baleine à bosse", "Ballena jorobada", "Megattera", "Baleia-jubarte", "Горбатый кит";
+    FishOrca: "Orca", "Orka", "Orca", "Orque", "Orca", "Orca", "Orca", "Косатка";
+    FishMegalodon: "Megalodon", "Megalodon", "Megalodon", "Mégalodon", "Megalodón", "Megalodonte", "Megalodonte", "Мегалодон";
     FishManta: "Manta ray", "Manta vatozu", "Mantarochen", "Raie manta", "Mantarraya", "Manta", "Raia-manta", "Манта";
 
     // --- Windows'un kendi programlarının okunaklı adları

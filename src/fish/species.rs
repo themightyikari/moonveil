@@ -18,9 +18,11 @@ pub enum SpeciesId {
     Shark,
     Whale,
     Manta,
+    Orca,
+    Megalodon,
 }
 
-pub const ALL_SPECIES: [SpeciesId; 11] = [
+pub const ALL_SPECIES: [SpeciesId; 13] = [
     SpeciesId::Sardine,
     SpeciesId::Bream,
     SpeciesId::Clown,
@@ -32,9 +34,14 @@ pub const ALL_SPECIES: [SpeciesId; 11] = [
     SpeciesId::Shark,
     SpeciesId::Whale,
     SpeciesId::Manta,
+    SpeciesId::Orca,
+    SpeciesId::Megalodon,
 ];
 
 impl SpeciesId {
+    pub fn giant(self) -> bool { matches!(self, Self::Orca | Self::Megalodon) }
+    pub fn whale_class(self) -> bool { self == Self::Whale || self.giant() }
+
     pub fn index(self) -> usize {
         ALL_SPECIES.iter().position(|s| *s == self).unwrap()
     }
@@ -54,6 +61,8 @@ impl SpeciesId {
             SpeciesId::Shark => Msg::FishShark,
             SpeciesId::Whale => Msg::FishWhale,
             SpeciesId::Manta => Msg::FishManta,
+            SpeciesId::Orca => Msg::FishOrca,
+            SpeciesId::Megalodon => Msg::FishMegalodon,
         }
     }
 }
@@ -67,6 +76,21 @@ pub const PART_PELVIC: f32 = 4.0;
 pub const PART_PECT_FAN: f32 = 5.0;
 pub const PART_PECT_WING: f32 = 6.0;
 pub const PART_EYE: f32 = 7.0;
+pub const PART_MOUTH: f32 = 8.0;
+
+/// Resting lip line on the body atlas, shared by the skin and jaw mesh.
+/// (distance from the nose to the hinge, height on the ring, slope)
+pub fn lip_line(id: SpeciesId) -> (f32, f32, f32) {
+    match id {
+        SpeciesId::Grouper => (0.115, -0.12, -3.2),
+        SpeciesId::Bonito | SpeciesId::Sardine => (0.085, -0.12, -2.6),
+        SpeciesId::YellowTang | SpeciesId::Idol => (0.036, -0.05, -2.0),
+        SpeciesId::BlueTang => (0.048, -0.2, -2.5),
+        SpeciesId::Shark => (0.17, -0.88, 2.4),
+        SpeciesId::Whale => (0.18, -0.22, 1.1),
+        _ => (0.068, -0.3, -3.0),
+    }
+}
 
 /// Doku atlasındaki yüzgeç karoları (4 sütun × 2 satır, atlasın alt yarısında).
 pub const TILE_CAUDAL: u32 = 0;
@@ -286,6 +310,7 @@ pub fn species(id: SpeciesId) -> Species {
         SpeciesId::Shark => shark(),
         SpeciesId::Whale => whale(),
         SpeciesId::Manta => manta(),
+        SpeciesId::Orca | SpeciesId::Megalodon => super::giants::species(id),
     };
     // Keep the small schooling fish inexpensive. Sample the curved membranes
     // densely enough for the trailing edge and distinct dorsal spines.
@@ -544,29 +569,23 @@ fn shark() -> Species {
     Species {
         id: SpeciesId::Shark,
         body: BodySpec {
-            dorsal: cv(&[(0.0, 0.0), (0.03, 0.02), (0.10, 0.045), (0.20, 0.065), (0.35, 0.078), (0.50, 0.072), (0.68, 0.05), (0.85, 0.03), (1.0, 0.02)]),
-            ventral: cv(&[(0.0, 0.0), (0.03, 0.012), (0.10, 0.035), (0.20, 0.058), (0.35, 0.072), (0.50, 0.066), (0.68, 0.046), (0.85, 0.028), (1.0, 0.02)]),
+            dorsal: cv(&[(0.0, 0.0), (0.006,0.009), (0.03, 0.024), (0.10, 0.045), (0.20, 0.065), (0.35, 0.078), (0.50, 0.072), (0.68, 0.05), (0.85, 0.03), (1.0, 0.02)]),
+            ventral: cv(&[(0.0, 0.0), (0.006,0.007), (0.03, 0.017), (0.10, 0.036), (0.20, 0.058), (0.35, 0.072), (0.50, 0.066), (0.68, 0.046), (0.85, 0.028), (1.0, 0.02)]),
             width: cv(&[(0.0, 0.0), (0.03, 0.03), (0.10, 0.055), (0.22, 0.07), (0.38, 0.07), (0.55, 0.055), (0.75, 0.03), (0.9, 0.016), (1.0, 0.01)]),
             pinch: 0.0,
-            stations: 52,
-            ring: 20,
+            stations: 96,
+            ring: 40,
         },
-        median: vec![
-            MedianFin { curl: 0.0, ..median(TILE_DORSAL, PART_DORSAL, 0.36, 0.50, false, &[(0.0, 0.165), (0.2, 0.16), (0.5, 0.11), (0.8, 0.06), (1.0, 0.045)], (50.0, 35.0)) },
-            MedianFin { na: 6, curl: 0.0, ..median(TILE_DORSAL2, PART_DORSAL, 0.74, 0.80, false, &[(0.0, 0.05), (0.5, 0.035), (1.0, 0.02)], (55.0, 40.0)) },
-            MedianFin { na: 6, curl: 0.0, ..median(TILE_ANAL, PART_ANAL, 0.74, 0.80, true, &[(0.0, 0.045), (0.5, 0.032), (1.0, 0.02)], (55.0, 40.0)) },
-        ],
-        caudal: Some(CaudalFin { na: 20, ..caudal(&[(0.0, 0.30), (0.08, 0.29), (0.2, 0.2), (0.4, 0.1), (0.6, 0.07), (0.8, 0.10), (0.93, 0.135), (1.0, 0.13)], (48.0, 50.0)) }),
-        paired: vec![
-            PairedFin { na: 10, nb: 6, ..paired(TILE_PECTORAL, PART_PECT_WING, 0.26, 125.0, 55.0, 22.0, (-12.0, 22.0), &[(0.0, 0.21), (0.3, 0.2), (0.65, 0.12), (1.0, 0.07)], 1.0) },
-            paired(TILE_PELVIC, PART_PELVIC, 0.60, 160.0, 20.0, 40.0, (-10.0, 20.0), &[(0.0, 0.07), (0.5, 0.06), (1.0, 0.03)], 1.0),
-        ],
+        // Both sharks use lofted solid fins in meshgen::giants.
+        median: Vec::new(),
+        caudal: None,
+        paired: Vec::new(),
         eye: EyeSpec { u: 0.085, y: 0.012, r: 0.011 },
-        swim: SwimSpec { mode: SwimMode::Lateral, wavelength: 0.85, tail_amp: 0.13, env: [0.25, -0.6, 1.35], pivot: 0.3, stride: 0.55, fin_ripple: 0.0, caudal_lag: 0.9, pect_amp: 0.04 },
+        swim: SwimSpec { mode: SwimMode::Lateral, wavelength: 1.06, tail_amp: 0.115, env: [0.091, -0.35, 1.26], pivot: 0.31, stride: 0.65, fin_ripple: 0.0, caudal_lag: 0.47, pect_amp: 0.07 },
         mat: MaterialSpec { silver: 0.1, rough: 0.5, irid: 0.0, scale_bump: 0.1, fin_translucency: 0.05, iris: [0.55, 0.55, 0.45], pupil: 0.45 },
         beh: BehaviorSpec { base_len: 3.0, min_scale: 0.6, max_scale: 2.0, speed_idle: 0.3, speed_max: 1.5, turn_rate: 1.3, y_range: (0.2, 0.8), z_range: (-11.0, 2.0), timid: 0.0, predator: true, schooling: 0.0 },
         scales: ScaleSpec { count: 0.0, start_u: 0.3 },
-        gill_u: 0.23,
+        gill_u: 0.,
         tex_size: 1024,
     }
 }

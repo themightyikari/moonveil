@@ -50,6 +50,8 @@ const FONT_IDLE_FRAMES: u32 = 900;
 type Loaded = (Option<fontdue::Font>, Option<fontdue::Font>, bool);
 
 pub struct Painter {
+    pub preview_hour: Option<(f32,crate::tune::glow::Glows)>,
+    pub preview_all: bool,
     /// Yazı tipleri yalnızca yeni bir harf çizilecekken bellekte durur. Çizilmiş harfler
     /// atlasta kaldığı için olağan çalışmada yazı tipine yeniden gerek olmaz; her biri
     /// onlarca megabayt tutan yazı tipleri bir süre sonra bırakılır.
@@ -73,7 +75,9 @@ pub struct Painter {
     ascents: HashMap<(u32, bool), f32>,
     glyphs: HashMap<(char, u32, bool), Glyph>,
     atlas: Vec<u8>,
-    pub atlas_dirty: bool,
+    // Consecutive row writes keep the native row pitch and avoid uploading
+    // the entire 1 MiB atlas when a single new glyph appears.
+    dirty_rows: Option<std::ops::Range<u32>>,
     pen_x: u32,
     pen_y: u32,
     row_h: u32,
@@ -103,6 +107,7 @@ impl Painter {
     pub fn new() -> Painter {
         let regular = load_font(&REGULAR_FONTS);
         Painter {
+            preview_hour:None,preview_all:false,
             available: regular.is_some(),
             regular,
             bold: None,
@@ -116,7 +121,7 @@ impl Painter {
             ascents: HashMap::new(),
             glyphs: HashMap::new(),
             atlas: vec![0; (GLYPH_ATLAS * GLYPH_ATLAS) as usize],
-            atlas_dirty: true,
+            dirty_rows: Some(0..GLYPH_ATLAS),
             pen_x: 1,
             pen_y: 1,
             row_h: 0,
@@ -128,11 +133,9 @@ impl Painter {
         self.available
     }
 
-    pub fn atlas(&self) -> &[u8] {
-        &self.atlas
-    }
-
     pub fn begin(&mut self) {
+        self.preview_hour=None;
+        self.preview_all=false;
         self.verts.clear();
         // Arka planda yüklenen yazı tipleri geldiyse yerine konur.
         if let Some(rx) = &self.loading {
@@ -157,8 +160,11 @@ impl Painter {
         }
         self.idle += 1;
         if self.idle > self.idle_limit && self.loading.is_none() && (self.regular.is_some() || self.bold.is_some()) {
-            self.regular = None;
-            self.bold = None;
+            // Each face owns thousands of outlines. Releasing both synchronously
+            // can consume most of a 60 Hz frame. The atlas stays resident and
+            // the worker exits as soon as the unused outlines have been freed.
+            let retired = (self.regular.take(), self.bold.take());
+            let _ = std::thread::Builder::new().name("font-release".into()).spawn(move || drop(retired));
             self.dropped = true;
         }
     }
@@ -231,7 +237,8 @@ impl Painter {
         if self.pen_y + h + 1 > GLYPH_ATLAS {
             // Atlas doldu: baştan başla (olağan kullanımda olmaz).
             self.glyphs.clear();
-            self.atlas.iter_mut().for_each(|p| *p = 0);
+            self.atlas.fill(0);
+            self.dirty_rows = Some(0..GLYPH_ATLAS);
             self.pen_x = 1;
             self.pen_y = 1;
             self.row_h = 0;
@@ -244,7 +251,11 @@ impl Painter {
         }
         self.pen_x += w + 1;
         self.row_h = self.row_h.max(h);
-        self.atlas_dirty = true;
+        if w > 0 && h > 0 {
+            let dirty = self.dirty_rows.get_or_insert(g.y..g.y + h);
+            dirty.start = dirty.start.min(g.y);
+            dirty.end = dirty.end.max(g.y + h);
+        }
         self.glyphs.insert((ch, px, bold), g);
         Some(g)
     }
@@ -311,6 +322,20 @@ impl Painter {
         }
     }
 
+    pub fn photo(&mut self,r:[f32;4],id:usize) {
+        self.tile(r,id.min(20),[5,5],4.);
+    }
+    pub fn preview(&mut self,r:[f32;4],id:usize) {
+        self.tile(r,id.min(6),[4,2],5.);
+    }
+    fn tile(&mut self,[x,y,w,h]:[f32;4],id:usize,[nx,ny]:[usize;2],mode:f32) {
+        let u=(id%nx) as f32;
+        let v=(id/nx) as f32;
+        let dx=1./nx as f32;
+        let dy=1./ny as f32;
+        self.quad([x,y,x+w,y+h],[(u+0.005)*dx,(v+0.008)*dy,(u+0.995)*dx,(v+0.992)*dy],
+            [1.;4],[mode,0.,0.,0.],Some([-1.,-1.,1.,1.]));
+    }
     fn quad(&mut self, r: [f32; 4], uv: [f32; 4], col: [f32; 4], par: [f32; 4], local: Option<[f32; 4]>) {
         let corner = |cx: usize, cy: usize| -> UiVertex {
             let mut p = par;
@@ -326,11 +351,14 @@ impl Painter {
 }
 
 pub struct UiGpu {
+    pub preview: wgpu::Texture,
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     glyph_tex: wgpu::Texture,
     vbuf: DynBuffer,
+    uploaded_vertices: Vec<u8>,
+    output_size: (u32, u32),
     count: u32,
 }
 
@@ -340,7 +368,7 @@ impl UiGpu {
         let f = wgpu::ShaderStages::FRAGMENT;
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ui bgl"),
-            entries: &[bgl_uniform(0, wgpu::ShaderStages::VERTEX | f), bgl_texture(1, f), bgl_texture(2, f), bgl_sampler(3, f, false)],
+            entries: &[bgl_uniform(0, wgpu::ShaderStages::VERTEX | f), bgl_texture(1, f), bgl_texture(2, f), bgl_sampler(3, f, false),bgl_texture(4,f),bgl_texture(5,f)],
         });
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui uniform"),
@@ -358,6 +386,17 @@ impl UiGpu {
             view_formats: &[],
         });
         let samp = sampler(device, "ui sampler", false, 1);
+        let usage=wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST;
+        let preview=target_texture(device,"live habitat previews",512,144,HDR_FORMAT,1,usage);
+        let portraits={
+            let mut png=png::Decoder::new(&include_bytes!("../../assets/portraits.png")[..]).read_info().expect("guide atlas");
+            let mut bytes=vec![0;png.output_buffer_size()];
+            let info=png.next_frame(&mut bytes).expect("guide pixels");
+            assert_eq!(info.color_type,png::ColorType::Rgba);
+            let t=target_texture(device,"field guide",info.width,info.height,wgpu::TextureFormat::Rgba8UnormSrgb,1,usage);
+            write_rgba8(&gpu.queue,&t,0,0,0,info.width,info.height,&bytes);
+            t
+        };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui"),
             layout: &bgl,
@@ -366,6 +405,8 @@ impl UiGpu {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(&glyph_tex)) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(image_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&samp) },
+                wgpu::BindGroupEntry { binding:4, resource:wgpu::BindingResource::TextureView(&view(&portraits)) },
+                wgpu::BindGroupEntry { binding:5, resource:wgpu::BindingResource::TextureView(&view(&preview)) },
             ],
         });
         let module = shader(device, "ui", &[SH_UI]);
@@ -386,23 +427,41 @@ impl UiGpu {
                 alpha_to_coverage: false,
             },
         );
-        UiGpu { pipeline, bind_group, uniform, glyph_tex, vbuf: DynBuffer::new(device, "ui verts", 48 * 6 * 256), count: 0 }
+        UiGpu {
+            pipeline, bind_group, uniform, glyph_tex, preview,
+            vbuf: DynBuffer::new(device, "ui verts", 48 * 6 * 256),
+            uploaded_vertices: Vec::new(),
+            output_size: (1, 1),
+            count: 0,
+        }
     }
 
     pub fn upload(&mut self, gpu: &Gpu, painter: &mut Painter, w: u32, h: u32) {
-        if painter.atlas_dirty {
+        if let Some(rows) = painter.dirty_rows.take() {
+            let origin = wgpu::Origin3d { x: 0, y: rows.start, z: 0 };
+            let height = rows.end - rows.start;
             gpu.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &self.glyph_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                painter.atlas(),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GLYPH_ATLAS), rows_per_image: Some(GLYPH_ATLAS) },
-                wgpu::Extent3d { width: GLYPH_ATLAS, height: GLYPH_ATLAS, depth_or_array_layers: 1 },
+                wgpu::TexelCopyTextureInfo { texture: &self.glyph_tex, mip_level: 0, origin, aspect: wgpu::TextureAspect::All },
+                &painter.atlas[(rows.start * GLYPH_ATLAS) as usize..(rows.end * GLYPH_ATLAS) as usize],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GLYPH_ATLAS), rows_per_image: None },
+                wgpu::Extent3d { width: GLYPH_ATLAS, height, depth_or_array_layers: 1 },
             );
-            painter.atlas_dirty = false;
         }
-        let (wf, hf) = (w.max(1) as f32, h.max(1) as f32);
-        gpu.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[wf, hf, 1.0 / wf, 1.0 / hf]));
+        let size = (w.max(1), h.max(1));
+        if self.output_size != size {
+            self.output_size = size;
+            let (wf, hf) = (size.0 as f32, size.1 as f32);
+            gpu.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[wf, hf, 1.0 / wf, 1.0 / hf]));
+        }
+        // Keep the uploaded buffer alive across both real and interpolated
+        // presents. Hover, labels, movement and text changes still refresh it.
         self.count = painter.verts.len() as u32;
-        self.vbuf.write(&gpu.device, &gpu.queue, bytemuck::cast_slice(&painter.verts));
+        let bytes: &[u8] = bytemuck::cast_slice(&painter.verts);
+        if !bytes.is_empty() && bytes != self.uploaded_vertices.as_slice() {
+            self.vbuf.write(&gpu.device, &gpu.queue, bytes);
+            self.uploaded_vertices.clear();
+            self.uploaded_vertices.extend_from_slice(bytes);
+        }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -419,6 +478,27 @@ impl UiGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glyph_uploads_cover_only_changed_rows_until_the_atlas_wraps() {
+        let mut p = Painter::new();
+        if !p.has_font() { return; }
+        assert_eq!(p.dirty_rows.take(), Some(0..GLYPH_ATLAS));
+        let first = p.glyph('A', 18, false).unwrap();
+        let range = p.dirty_rows.take().unwrap();
+        assert_eq!(range, first.y..first.y + first.h);
+        assert!(range.len() < GLYPH_ATLAS as usize);
+        p.begin();
+        p.measure(18., false, "AAA ");
+        assert!(p.dirty_rows.is_none());
+        let a = p.glyph('C', 18, false).unwrap();
+        p.pen_x = GLYPH_ATLAS;
+        let b = p.glyph('x', 23, false).unwrap();
+        assert_eq!(p.dirty_rows.take(), Some(a.y..b.y + b.h));
+        p.pen_y = GLYPH_ATLAS - 1;
+        p.glyph('B', 16, false).unwrap();
+        assert_eq!(p.dirty_rows.take(), Some(0..GLYPH_ATLAS));
+    }
 
     #[test]
     fn dropped_fonts_come_back_without_blocking_a_frame() {

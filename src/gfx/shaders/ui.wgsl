@@ -7,6 +7,8 @@ struct UiGlobals {
 @group(0) @binding(0) var<uniform> U: UiGlobals;
 @group(0) @binding(1) var glyph_tex: texture_2d<f32>;
 @group(0) @binding(2) var image_tex: texture_2d<f32>;
+@group(0) @binding(4) var portraits: texture_2d<f32>;
+@group(0) @binding(5) var habitats: texture_2d<f32>;
 @group(0) @binding(3) var samp_ui: sampler;
 
 struct UIn {
@@ -35,6 +37,16 @@ fn vs_ui(in: UIn) -> UOut {
 
 @fragment
 fn fs_ui(in: UOut) -> @location(0) vec4<f32> {
+    if (in.par.x > 3.5) {
+        let d = length(max((abs(in.par.zw)-vec2<f32>(0.92,0.86))*vec2<f32>(1.78,1.),vec2<f32>(0.)));
+        let alpha = 1.-smoothstep(0.11,0.16,d);
+        if(in.par.x > 4.5){
+            let x = max(textureSampleLevel(habitats,samp_ui,in.uv,0.).rgb*in.col.rgb,vec3<f32>(0.));
+            let rgb = (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
+            return vec4<f32>(rgb,alpha);
+        }
+        return vec4<f32>(textureSampleLevel(portraits,samp_ui,in.uv,0.).rgb,alpha);
+    }
     let glyph = textureSampleLevel(glyph_tex, samp_ui, in.uv, 0.0).r;
     let img = textureSampleLevel(image_tex, samp_ui, in.uv, 0.0);
     let mode = in.par.x;

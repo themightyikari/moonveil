@@ -16,7 +16,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCmd {
     OpenControls,
+    EnsureWallpaper,
+    TogglePause,
     Reef,
+    SetReef(crate::scene::Reef),
     Glow,
     Garden,
     Life,
@@ -38,6 +41,9 @@ pub enum TrayCmd {
 }
 
 /// Menüdeki onay işaretleri için uygulamanın durumu.
+pub const F_PAUSED: u32 = 128;
+const F_PAUSE_KEY: u32 = 1 << 23;
+const PAUSE_HOTKEY: i32 = 0x4D56;
 pub const F_LIFE: u32 = 64;
 pub const F_GLOW: u32 = 16;
 pub const F_GARDEN: u32 = 32;
@@ -61,11 +67,28 @@ const WM_CONTROLS: u32 = WM_APP + 2;
 const TRAY_CLASS: &str = "MoonveilStudioTray";
 
 /// The desktop shortcut should open the existing aquarium instead of starting a second GPU session.
-pub fn open_existing_controls() -> bool {
+// Reserve the normal wallpaper launch while shaders and the tray load.
+// A second click during that interval must not start a second renderer.
+pub struct WallpaperLaunch(windows_sys::Win32::Foundation::HANDLE);
+impl Drop for WallpaperLaunch {
+    fn drop(&mut self) {
+        if !self.0.is_null(){unsafe{windows_sys::Win32::Foundation::CloseHandle(self.0);}}
+    }
+}
+pub fn claim_wallpaper(controls:bool)->Option<WallpaperLaunch>{
+    use windows_sys::Win32::{Foundation::{GetLastError,ERROR_ALREADY_EXISTS},System::Threading::CreateMutexW};
+    unsafe {
+        let handle=CreateMutexW(null(),0,wide(r"Local\MoonveilStudioWallpaperLaunch").as_ptr());
+        let loading=!handle.is_null() && GetLastError()==ERROR_ALREADY_EXISTS;
+        let guard=WallpaperLaunch(handle);
+        if notify_existing(controls) || loading {None} else {Some(guard)}
+    }
+}
+fn notify_existing(controls:bool) -> bool {
     unsafe {
         let hwnd = FindWindowW(wide(TRAY_CLASS).as_ptr(), wide("PC Aquarium Studio").as_ptr());
         if hwnd.is_null() {return false;}
-        PostMessageW(hwnd, WM_CONTROLS, 0, 0) != 0
+        PostMessageW(hwnd, WM_CONTROLS, controls as usize, 0) != 0
     }
 }
 
@@ -74,6 +97,7 @@ struct State {
     flags: Arc<AtomicU32>,
     nid: NOTIFYICONDATAW,
     taskbar_created: u32,
+    pause_key: bool,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -85,6 +109,10 @@ unsafe fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> HMENU {
     let t = |m: Msg| wide(lang::in_lang(m, lang));
     let check = |bit: u32| if flags & bit != 0 { MF_CHECKED } else { MF_UNCHECKED };
     let menu = CreatePopupMenu();
+    let action = if flags & F_PAUSED != 0 { "Resume aquarium" } else { "Pause aquarium" };
+    let key = if flags & F_PAUSE_KEY != 0 { "\tCtrl+Alt+Shift+P" } else { "" };
+    AppendMenuW(menu, MF_STRING, 15, wide(&format!("{action}{key}")).as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(menu, MF_STRING | check(F_WALLPAPER), 1, t(Msg::MenuWallpaper).as_ptr());
     AppendMenuW(menu, MF_STRING, 2, t(Msg::MenuFullscreen).as_ptr());
     // Birden çok ekran varsa: akvaryum hangisinde (ya da hepsinde) gösterilsin?
@@ -104,7 +132,7 @@ unsafe fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> HMENU {
         AppendMenuW(menu, MF_POPUP, sub as usize, t(Msg::MenuScreen).as_ptr());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
-    let reef = crate::scene::Reef::ALL[((flags >> F_REEF_SHIFT) % 3) as usize];
+    let reef = crate::scene::Reef::ALL[((flags >> F_REEF_SHIFT) as usize & 7) % crate::scene::Reef::ALL.len()];
     AppendMenuW(menu, MF_STRING, 10, wide(&format!("Next reef  ·  {}\tR", reef.name())).as_ptr());
     AppendMenuW(menu, MF_STRING | check(F_GARDEN), 11, wide("Coral garden\tC").as_ptr());
     AppendMenuW(menu, MF_STRING | check(F_LIFE), 14, wide("Jellies && lanternfish\tJ").as_ptr());
@@ -149,6 +177,7 @@ fn command_for(id: i32, screen_count: u32) -> Option<TrayCmd> {
         11 => Some(TrayCmd::Garden),
         13 => Some(TrayCmd::Glow),
         14 => Some(TrayCmd::Life),
+        15 => Some(TrayCmd::TogglePause),
         n if n >= LANG_ID as i32 && n <= (LANG_ID + lang::COUNT as u32) as i32 => Some(TrayCmd::Language((n - LANG_ID as i32) as u8)),
         n if screen_count >= 2 && n > SCREEN_ID as i32 && n <= (SCREEN_ID + screen_count + 1) as i32 => {
             let k = (n - SCREEN_ID as i32) as u32;
@@ -161,7 +190,8 @@ fn command_for(id: i32, screen_count: u32) -> Option<TrayCmd> {
 unsafe fn show_menu(hwnd: HWND, st: &State) {
     // Menü her açılışta geçerli dilde ve o an bağlı ekranlarla kurulur.
     let screens = screens::list();
-    let menu = build_menu(st.flags.load(Ordering::Relaxed), lang::current(), &screens);
+    let flags = st.flags.load(Ordering::Relaxed) | if st.pause_key { F_PAUSE_KEY } else { 0 };
+    let menu = build_menu(flags, lang::current(), &screens);
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     // Menü, dışına tıklanınca kapanabilsin diye pencere öne alınır.
@@ -178,8 +208,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     let st = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const State;
     if !st.is_null() {
         let st = &*st;
+        if msg == WM_HOTKEY && st.pause_key && wparam == PAUSE_HOTKEY as usize {
+            (st.send)(TrayCmd::TogglePause);
+            return 0;
+        }
         if msg == WM_CONTROLS {
-            (st.send)(TrayCmd::OpenControls);
+            (st.send)(if wparam!=0 {TrayCmd::OpenControls} else {TrayCmd::EnsureWallpaper});
             return 0;
         }
         if msg == WM_TRAY {
@@ -266,7 +300,12 @@ impl Tray {
                 for (i, c) in tip.iter().take(127).enumerate() {
                     nid.szTip[i] = *c;
                 }
-                let state = Box::new(State { send, flags, nid, taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT,
+                };
+                let pause_key = RegisterHotKey(hwnd, PAUSE_HOTKEY, MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, b'P' as u32) != 0;
+                eprintln!("Moonveil pause shortcut registered={pause_key}");
+                let state = Box::new(State { send, flags, nid, pause_key, taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
                 let ptr = Box::into_raw(state);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
                 let added = Shell_NotifyIconW(NIM_ADD, &(*ptr).nid) != 0;
@@ -278,6 +317,7 @@ impl Tray {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                if pause_key { UnregisterHotKey(hwnd, PAUSE_HOTKEY); }
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 drop(Box::from_raw(ptr));
                 if !icon.is_null() {
@@ -344,6 +384,18 @@ mod tests {
         assert_eq!(lang::choice_from_code(3), Some(Lang::De));
         // Eski sürümün dil öğelerinin numaraları artık hiçbir şey yapmaz.
         assert_eq!(command_for(12, 1), None);
+    }
+
+    #[test]
+    fn pause_menu_reflects_the_manual_latch_and_key_availability() {
+        assert_eq!(command_for(15,1),Some(TrayCmd::TogglePause));
+        unsafe {
+            for (flags,label) in [(0,"Pause aquarium"),(F_PAUSED | F_PAUSE_KEY,"Resume aquarium\tCtrl+Alt+Shift+P")] {
+                let menu=build_menu(flags,Lang::En,&[]);
+                assert_eq!(text(menu,15,MF_BYCOMMAND),label);
+                DestroyMenu(menu);
+            }
+        }
     }
 
     #[test]

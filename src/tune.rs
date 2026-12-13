@@ -1,8 +1,17 @@
 //! Native aquarium controls. Values are integral percentages unless labeled.
+pub mod camera;
+pub mod creatures;
+pub mod studio;
+pub mod glow;
+mod floating;
+pub mod monitor;
+mod presets;
 use crate::gfx::ui::{rgba, Painter};
 use crate::sys::tray::TrayCmd;
+pub use floating::Layout;
+pub use presets::wallpaper_default;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Tune(pub [u32; 30]);
+pub struct Tune(pub [u32; 38]);
 pub const FISH: usize = 0;
 pub const DENSITY: usize = 1;
 pub const SPEED: usize = 2;
@@ -34,7 +43,15 @@ pub const RT_AO: usize = 26;
 pub const RT_REFLECT: usize = 27;
 pub const RT_ROUGH: usize = 28;
 pub const RT_SAMPLES: usize = 29;
-pub const FIELDS: [(&str, u32, u32, u32); 30] = [
+pub const GIANTS: usize = 30;
+pub const GIANT_KIND: usize = 31;
+pub const WRECK:usize=32;
+pub const VISITORS:usize=33;
+pub const PREHISTORY:usize=34;
+pub const POWER:usize=35;
+pub const BUDGET:usize=36;
+pub const ADAPT:usize=37;
+pub const FIELDS: [(&str, u32, u32, u32); 38] = [
     ("Fish scale", 20, 125, 1),
     ("Visible fish", 10, 100, 5),
     ("Swim speed", 30, 140, 5),
@@ -65,11 +82,15 @@ pub const FIELDS: [(&str, u32, u32, u32); 30] = [
     ("Reflections", 0, 100, 5),
     ("Surface roughness", 0, 100, 5),
     ("Samples per effect", 1, 4, 1),
+    ("Giant scale", 0, 125, 5),
+    ("Whale class", 0, 3, 1),
+    ("Shipwreck",0,3,1),("Visitors",0,7,1),("Prehistoric",0,1,1),
+    ("Power",0,2,1),("GPU budget",40,100,5),("Adaptive",0,3,1),
 ];
 impl Default for Tune {
     fn default() -> Self {
         Self([
-            54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0, 1, 1, 1, 0, 0, 0, 1, 45, 45, 60, 35, 2,
+            54, 80, 75, 80, 55, 104, 115, 110, 24, 100, 30, 2, 35, 60, 35, 115, 90, 0, 1, 1, 1, 0, 0, 0, 1, 45, 45, 60, 35, 2, 80, 0, 0, 1, 0, 0, 100, 0,
         ])
     }
 }
@@ -77,7 +98,8 @@ impl Tune {
     pub fn indices(tab: usize) -> &'static [usize] {
         match tab {
             4 => &[RT_ON, RT_SHADOW, RT_AO, RT_REFLECT, RT_ROUGH, RT_SAMPLES],
-            1 => &[FISH, DENSITY, SPEED, JELLY, FLAGS, ALERTS],
+            5 => &[WRECK,VISITORS,PREHISTORY,POWER,BUDGET,ADAPT],
+            1 => &[FISH, DENSITY, SPEED, JELLY, FLAGS, ALERTS, GIANTS, GIANT_KIND],
             2 => &[LIGHT, BLOOM, RAYS, SHARP, HAZE, GLOW],
             _ => &[SCALE, CAP, FG, NR, STRUCTURE, TONE, PASSES, ENABLE, STAGE, OUTPUT, RENDER, DYNAMIC],
         }
@@ -214,10 +236,21 @@ impl FrameTimes {
 }
 #[derive(Default)]
 pub struct Dock {
+    pub scenes: studio::Scenes,
+    pub volume: u32,
+    pub glows:glow::Glows,
+    pub sound_error: bool,
+    pub camera: camera::CameraSettings,
+    pub director: camera::Director,
+    pub creatures: creatures::Creatures,
+    pub presets: presets::Presets,
+    pub floating: floating::Floating,
+    pub layout_dirty: bool,
     pub tab: usize,
     pub page: usize,
     pub window: (u32, u32),
     pub launcher: bool,
+    pub paused: bool,
     pub wallpaper_rtx: bool,
     pub action: Option<TrayCmd>,
     pub lows: (f32, f32),
@@ -230,6 +263,8 @@ pub struct Dock {
     pub fps: f32,
     pub actual: u32,
     pub measured: f32,
+    pub interpolating: bool,
+    pub output_lows: (f32, f32),
     pub small: bool,
     pub focused: bool,
     pub nr_active: bool,
@@ -237,6 +272,8 @@ pub struct Dock {
     pub rtx: bool,
     pub tracing: bool,
     pub ray_ms: f32,
+    pub monitor: monitor::Monitor,
+    pub ocean_page:bool,
     pub dxr_failed: bool,
     pub neural_ms: f32,
     pub pending: bool,
@@ -257,17 +294,42 @@ impl Dock {
         }
     }
     pub fn clear(&mut self) {
+        self.clear_grip();
         self.hits.clear()
+    }
+    pub fn over_pause(&self, at: (f32,f32)) -> bool {
+        self.hits.iter().any(|(r,id)| *id == 500 && inside(*r,at))
     }
     pub fn press(&mut self, at: (f32, f32)) {
         if let Some(&(_, id)) = self.hits.iter().find(|(r, _)| inside(*r, at)) {
             match id {
-                20..=23 => {
-                    self.tab = id - 20;
+                160..=162 => {
+                    self.tab=[7,5,6][id-160];
+                    self.presets.open=false;
+                    self.scenes.confirm=None;
+                    self.clear();
+                }
+                180..=186 => self.glow_press(id),
+                163..=179 => self.scene_press(id),
+                200..=399 => self.creature_press(id),
+                400..=499 => self.camera_press(id),
+                80..=105 => self.preset_press(id),
+                70..=72 => self.change_rows((id - 70) as u8),
+                127 => { self.tab=4; self.ocean_page=true; self.clear(); }
+                128..=159 => {self.ocean_press(id);}
+                20..=23 | 114 => {
+                    if self.floating.layout.rows != 0 {
+                        self.change_rows(0);
+                    }
+                    self.tab = if id==114 {self.ocean_page=false;4}else{id-20};
                     self.clear()
                 }
-                30..=32 => {
-                    self.tune.preset(self.preset_tab(), id - 30);
+                113 => {
+                    self.tune.0[GIANT_KIND] = (self.tune.0[GIANT_KIND] + 1) % 4;
+                    self.dirty = true;
+                }
+                110..=112 => {
+                    self.tune.preset(self.preset_tab(), id - 110);
                     self.dirty = true;
                 }
                 40..=42 | 54 => {
@@ -323,6 +385,8 @@ impl Dock {
                     self.tune.0[OUTPUT] = 0;
                     self.dirty = true;
                 }
+                120..=126 => self.action = Some(TrayCmd::SetReef(crate::scene::Reef::ALL[id - 120])),
+                500 => self.action = Some(TrayCmd::TogglePause),
                 51 => self.action = Some(TrayCmd::Panel),
                 52 => self.action = Some(TrayCmd::ToggleWallpaper),
                 60..=67 => {
@@ -339,7 +403,7 @@ impl Dock {
                         ][id - 60],
                     )
                 }
-                0..=18 | RT_SHADOW..=RT_SAMPLES => {
+                0..=18 | RT_SHADOW..=RT_SAMPLES | GIANTS => {
                     self.drag = Some(id);
                     self.slide(at.0)
                 }
@@ -386,7 +450,8 @@ impl Dock {
                 0.98,
             ),
         );
-        let f = 11.8 * s;
+        let standard=11.8*s;
+        let f=standard*((w-6.*s)/p.measure(standard,true,label).max(1.)).min(1.);
         let tw = p.measure(f, true, label);
         p.text(
             x + (w - tw) * 0.5,
@@ -432,20 +497,42 @@ impl Dock {
         self.hit(r, id);
     }
     pub fn tabs(&mut self, p: &mut Painter, r: [f32; 4], s: f32, mouse: Option<(f32, f32)>) {
-        let w = (r[2] - 34. * s) / 4.;
-        for (i, label) in ["Tank", "Fish", "Light", "GPU"].iter().enumerate() {
+        let w = (r[2] - 38. * s) / 5.;
+        for (i, label) in ["Tank", "Fish", "Light", "GPU", "Perf"].iter().enumerate() {
             self.button(
                 p,
                 [r[0] + 11. * s + (w + 4. * s) * i as f32, r[1], w, 25. * s],
                 s,
                 label,
-                20 + i,
+                if i==4 {114}else{20+i},
                 self.tab == i,
                 mouse,
             )
         }
     }
-    pub fn draw(&mut self, p: &mut Painter, r: [f32; 4], s: f32, mouse: Option<(f32, f32)>, visible: usize, total: usize, reef: &str) {
+    pub fn reef_bar(&mut self, p: &mut Painter, r: [f32; 4], s: f32, reef: crate::scene::Reef, mouse: Option<(f32, f32)>) {
+        let [x, y, w, _] = r;
+        p.rect(x, y + 31. * s, w, 92. * s, 8. * s, rgba(0x081d32, 0.96));
+        let third=(w-6.*s)/3.;
+        for (i,(label,tab)) in [("Scenes",7),("Creatures",5),("Camera",6)].into_iter().enumerate() {
+            self.button(p,[x+5.*s+third*i as f32,y+94.*s,third-4.*s,25.*s],s,label,160+i,self.tab==tab,mouse);
+        }
+        let step = (w - 6. * s) / 4.;
+        self.button(p,[x+5.*s+3.*step,y+35.*s,step-4.*s,24.*s],s,"Ocean +",127,self.tab==4 && self.ocean_page,mouse);
+        for (i, item) in crate::scene::Reef::ALL.iter().enumerate() {
+            let k=if i>=3{i+1}else{i};
+            self.button(
+                p,
+                [x + 5. * s + step * (k%4) as f32, y + (35.+28.*(k/4) as f32) * s, step - 4. * s, 24. * s],
+                s,
+                item.name(),
+                120 + i,
+                reef == *item,
+                mouse,
+            );
+        }
+    }
+    pub fn draw(&mut self, p: &mut Painter, r: [f32; 4], s: f32, mouse: Option<(f32, f32)>, visible: usize, total: usize, time: &str) {
         let [x, y, w, h] = r;
         p.rect(x, y, w, h, 14. * s, rgba(0x06142a, 0.95));
         p.rect(x + s, y + s, w - 2. * s, h - 2. * s, 13. * s, rgba(0x0c2036, 0.89));
@@ -454,7 +541,17 @@ impl Dock {
         let white = rgba(0xebf6ff, 1.);
         let teal = rgba(0x74efdb, 1.);
         let dim = rgba(0xa8c5db, 1.);
-        self.button(p, [l, y + 8. * s, 103. * s, 24. * s], s, &format!("{}  −", reef), 51, false, mouse);
+        self.button(p, [l, y + 8. * s, 48. * s, 24. * s], s, "Hide", 51, false, mouse);
+        let label = if time.is_empty() { "Auto" } else { time };
+        self.button(
+            p,
+            [l + 52. * s, y + 8. * s, 107. * s, 24. * s],
+            s,
+            &format!("Time  ·  {label}  ›"),
+            61,
+            false,
+            mouse,
+        );
         let fps = if self.fps > 0. {
             if self.actual > 1 && self.measured > 0. {
                 format!("{:.0} base  ·  {:.0} FPS", self.fps, self.measured)
@@ -466,9 +563,36 @@ impl Dock {
         } else {
             "Studio".into()
         };
+        let fps = if p.measure(12. * s, true, &fps) > width - 162. * s {
+            format!("{:.0} FPS", self.measured.max(self.fps))
+        } else {
+            fps
+        };
         let tw = p.measure(12. * s, true, &fps);
         p.text(l + width - tw, y + 12. * s, 12. * s, true, teal, &fps);
+        if self.draw_presets(p, r, s, mouse) {
+            return;
+        }
         self.tabs(p, [x, y + 39. * s, w, 0.], s, mouse);
+        match self.tab {
+            5 => return self.draw_creatures(p,r,s,mouse),
+            6 => return self.draw_camera(p,r,s,mouse),
+            7 => return self.draw_scenes(p,r,s,mouse),
+            _ => {}
+        }
+        self.button(
+            p,
+            [l + width - 74. * s, y + h - 38. * s, 74. * s, 25. * s],
+            s,
+            "Save / Load",
+            80,
+            true,
+            mouse,
+        );
+        if self.tab==4 {
+            self.draw_ocean(p,r,s,mouse);
+            return;
+        }
         let mut cy = y + 76. * s;
         let target = self.tune.target(self.window, self.rtx);
         let mut display = self.tune;
@@ -477,7 +601,7 @@ impl Dock {
         }
         let scene = display.scene(target);
         let mut ids = Tune::indices(self.tab);
-        let mut gap = 40.;
+        let mut gap = if self.tab==2 {32.} else if self.tab == 1 { 34. } else { 40. };
         if self.tab == 3 {
             let bw = (width - 12. * s) / 4.;
             for (j, name) in ["Display", "DLSS 5", "Pacing", "Rays"].iter().enumerate() {
@@ -596,13 +720,28 @@ impl Dock {
                             12. * s,
                             true,
                             teal,
-                            if self.automatic {
+                            if self.interpolating {
+                                "Wallpaper FG  ·  60 target"
+                            } else if self.automatic {
                                 "Dynamic 60  ·  applied"
                             } else {
                                 "Dynamic 60  ·  requested"
                             },
                         );
-                        p.text(l, y + 208. * s, 11.5 * s, false, dim, "Plugin adjusts the multiplier.");
+                        let status = if self.actual > 1 {
+                            format!(
+                                "{}× active   ·   {:.0} FPS",
+                                self.actual,
+                                if self.measured > 0. {
+                                    self.measured
+                                } else {
+                                    self.fps * self.actual as f32
+                                }
+                            )
+                        } else {
+                            format!("1×   ·   {:.0} FPS   ·   no extra frames", self.fps)
+                        };
+                        p.text(l, y + 208. * s, 11.5 * s, false, dim, &status);
                     }
                 }
                 _ => {
@@ -657,6 +796,9 @@ impl Dock {
         let mut hint = None;
         self.track = (l, width);
         for &i in ids {
+            if i == GIANT_KIND {
+                continue;
+            }
             let (name, a, b, _) = FIELDS[i];
             let val = if i == SCALE {
                 (display.fraction(target) * 100.).round() as u32
@@ -680,7 +822,7 @@ impl Dock {
                 } else {
                     format!("{}×", val)
                 }
-            } else if i == NR && val == 0 {
+            } else if (i == NR || i == GIANTS) && val == 0 {
                 "Off".into()
             } else {
                 format!("{}%", val)
@@ -689,7 +831,9 @@ impl Dock {
             let hit = [l - 7. * s, cy - 2. * s, width + 14. * s, (gap - 3.) * s];
             let hover = mouse.is_some_and(|at| inside(hit, at));
             if hot || hover {
-                hint = Some(if i >= RT_SHADOW {
+                hint = Some(if i == GIANTS {
+                    "Zero restores regular humpbacks."
+                } else if i >= RT_SHADOW {
                     [
                         "Trace light past fish and reef edges.",
                         "Darken crevices and points of contact.",
@@ -710,7 +854,7 @@ impl Dock {
                         "Brings out scales and fin detail.",
                         "Lower this to reduce GPU load.",
                         "Caps rendered frames before FG.",
-                        "Extra frames need window focus.",
+                        "Dynamic FG also works on the desktop.",
                         "The checkbox preserves your settings.",
                         "Adjusts neural detail and edges.",
                         "Adjusts neural lighting and color.",
@@ -754,11 +898,7 @@ impl Dock {
         }
         cy = y + 314. * s;
         let mut lines = match self.tab {
-            1 => [
-                format!("{visible} of {total} program fish visible"),
-                "Size ratios stay the same.".into(),
-                "Hidden fish still count in Tank.".into(),
-            ],
+            1 => [format!("{visible} of {total} program fish visible"), String::new(), String::new()],
             2 => [
                 "Adjust the light across the whole reef.".into(),
                 "Bloom softens bright highlights.".into(),
@@ -804,7 +944,12 @@ impl Dock {
                     "Updating the RTX plugin...".into()
                 } else if self.rtx && self.small && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) {
                     "FG needs at least 540 px per side.".into()
-                } else if self.rtx && !self.focused && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0) && self.actual < 2 {
+                } else if self.rtx
+                    && !self.interpolating
+                    && !self.focused
+                    && (self.tune.0[FG] > 1 || self.tune.0[DYNAMIC] != 0)
+                    && self.actual < 2
+                {
                     if self.wallpaper_rtx && self.page == 1 && self.nr_active {
                         format!("Wallpaper  ·  {:.1} ms neural", self.neural_ms.max(0.))
                     } else if self.wallpaper_rtx {
@@ -822,7 +967,16 @@ impl Dock {
             ],
         };
         if self.tab == 3 && self.rtx {
-            if self.page == 3 {
+            if self.page == 2 && self.interpolating {
+                let (one, point) = self.output_lows;
+                lines[0] = format!("GPU interpolation  ·  {:.0} FPS", self.measured);
+                lines[1] = if point > 0. {
+                    format!("Output lows   1% {one:.1}   0.1% {point:.1}")
+                } else {
+                    "Sampling output lows...".into()
+                };
+                lines[2] = "Motion vectors + depth  ·  UI separate".into();
+            } else if self.page == 3 {
                 lines[0] = if self.tracing {
                     format!("DXR 1.1  ·  {} × {}", self.rendered.0, self.rendered.1)
                 } else {
@@ -836,6 +990,9 @@ impl Dock {
                     "Adjust settings, then switch it on.".into()
                 };
             } else if self.page == 1 && self.nr_active && !self.pending {
+                if self.sr {
+                    lines[1] = "DLSS 5 active  ·  SR depth + motion".into();
+                }
                 lines[0] = format!(
                     "{}× {}  ·  {} × {}",
                     self.live_passes,
@@ -843,6 +1000,9 @@ impl Dock {
                     self.nr_size.0,
                     self.nr_size.1
                 );
+            } else if self.page == 1 && self.sr && self.tune.0[ENABLE] == 0 && !self.pending {
+                lines[1] = "DLSS 5 off  ·  SR depth + motion".into();
+                lines[2] = "Switch on to apply Strength.".into();
             } else if self.page == 0 {
                 lines[0] = format!("{} → {} × {}", lines[0], target.0, target.1);
             }
@@ -850,8 +1010,24 @@ impl Dock {
         if let Some(help) = hint {
             lines[2] = help.into();
         }
+        if self.tab == 1 {
+            let style = ["Auto", "Orca", "Megalodon", "Humpback"][self.tune.0[GIANT_KIND] as usize];
+            let text = if self.tune.0[GIANTS] == 0 {
+                "Whale class  ·  Scale off".into()
+            } else {
+                format!("Whale class   ·   {style}    ›")
+            };
+            self.button(p, [l, y + 333. * s, width, 25. * s], s, &text, 113, false, mouse);
+            lines[1] = String::new();
+            lines[2] = hint.unwrap_or("Large apps qualify at 2,000 MB.").into();
+        }
+        if self.tab==2 { self.draw_glows(p,r,s,mouse); } else {
         for (i, line) in lines.iter().enumerate() {
+            if self.tab == 1 && i == 2 {
+                cy = y + 327. * s;
+            }
             p.text(l, cy + i as f32 * 17. * s, 11.6 * s, i == 0, if i == 0 { teal } else { dim }, line);
+        }
         }
         let presets = match self.preset_tab() {
             4 => ["Light", "Reset", "Ultra"],
@@ -859,16 +1035,16 @@ impl Dock {
             2 => ["Clear", "Reset", "Radiant"],
             _ => ["Eco", "Reset", "Boost"],
         };
-        let pw = (width - 12. * s) / 3.;
+        let pw = (width - 86. * s) / 3.;
         for (j, name) in presets.iter().enumerate() {
             let mut t = self.tune;
             t.preset(self.preset_tab(), j);
             self.button(
                 p,
-                [l + (pw + 6. * s) * j as f32, y + h - 38. * s, pw, 25. * s],
+                [l + (pw + 4. * s) * j as f32, y + h - 38. * s, pw, 25. * s],
                 s,
                 name,
-                30 + j,
+                110 + j,
                 self.tune == t,
                 mouse,
             );
@@ -895,7 +1071,7 @@ mod tests {
             dock.clear();
             p.begin();
             dock.tabs(&mut p, [0., 0., 278. * s, 0.], s, None);
-            dock.press((115. * s, 10. * s));
+            dock.press((90. * s, 10. * s));
             assert_eq!(dock.tab, 1);
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
             dock.press((16. * s, 100. * s));
@@ -903,9 +1079,9 @@ mod tests {
             dock.slide(262. * s);
             dock.drag = None;
             assert_eq!(dock.tune.0[FISH], 125);
-            dock.press((138. * s, 395. * s));
+            dock.press((98. * s, 395. * s));
             assert_eq!(dock.tune.0[FISH], 54);
-            dock.press((230. * s, 52. * s));
+            dock.press((194. * s, 52. * s));
             assert_eq!(dock.tab, 3);
             dock.draw(&mut p, [0., 0., 278. * s, 420. * s], s, None, 80, 100, "Moonveil");
             dock.press((169. * s, 83. * s));
@@ -924,7 +1100,7 @@ mod tests {
             assert_eq!(dock.tune.0[PASSES], 4);
             dock.press((16. * s, 395. * s));
             assert_eq!(dock.tune.0[SCALE], 70);
-            dock.press((142. * s, 395. * s));
+            dock.press((98. * s, 395. * s));
             assert_eq!(dock.tune, Tune::default());
         }
     }
@@ -955,12 +1131,12 @@ mod tests {
         assert_eq!(Tune::parse(&off.save()), off);
         d.press((33., 394.));
         assert_eq!(d.tune.0[RT_SAMPLES], 1);
-        d.press((231., 394.));
+        d.press((158., 394.));
         assert_eq!(d.tune.0[RT_SAMPLES], 4);
         assert_eq!(d.tune.0[RT_ON], 1);
         assert_eq!(d.tune.neural(), off.neural());
         assert_eq!(d.tune.0[FG], off.0[FG]);
-        d.press((134., 394.));
+        d.press((98., 394.));
         assert_eq!(d.tune, Tune::default());
     }
     #[test]
@@ -1054,6 +1230,43 @@ mod tests {
         d.press((40., 18.));
         assert_eq!(d.action, Some(TrayCmd::Panel));
     }
+    #[test]
+    fn all_three_reefs_can_be_picked_without_cycling() {
+        let mut dock = Dock::default();
+        let mut paint = Painter::new();
+        for s in [0.7, 1., 1.4] {
+            dock.clear();
+            dock.reef_bar(&mut paint, [0., 0., 278. * s, 66. * s], s, crate::scene::Reef::Moonveil, None);
+            for (i, reef) in crate::scene::Reef::ALL.into_iter().enumerate() {
+                let k=if i>=3{i+1}else{i};
+                dock.press(((36. + (k%4) as f32 * 68.) * s, (45.+28.*(k/4) as f32)*s));
+                assert_eq!(dock.action.take(), Some(TrayCmd::SetReef(reef)));
+            }
+        }
+    }
+    #[test]
+    fn giant_slider_can_hide_visitors_without_changing_fish() {
+        let mut d = Dock {
+            tab: 1,
+            ..Default::default()
+        };
+        let mut p = Painter::new();
+        p.begin();
+        d.draw(&mut p, [0., 0., 278., 420.], 1., Some((30., 304.)), 1, 2, "Moonveil");
+        d.press((16., 304.));
+        assert_eq!(d.drag, Some(GIANTS));
+        assert_eq!(d.tune.0[GIANTS], 0);
+        assert_eq!(d.tune.0[FISH], Tune::default().0[FISH]);
+        assert_eq!(Tune::parse(&d.tune.save()), d.tune);
+        d.slide(262.);
+        assert_eq!(d.tune.0[GIANTS], 125);
+        d.drag = None;
+        for expected in [1, 2, 3, 0] {
+            d.press((50., 342.));
+            assert_eq!(d.tune.0[GIANT_KIND], expected);
+        }
+    }
+
     #[test]
     fn slider_capture() {
         let mut d = Dock::default();

@@ -55,8 +55,35 @@ fn fs_up(in: BOut) -> @location(0) vec4<f32> {
     return vec4<f32>(c / 16.0, 1.0);
 }
 
-@fragment
-fn fs_display(in:BOut)->@location(0) vec4<f32>{
- let color=textureSampleLevel(src,samp,in.uv,0.0).rgb;
- return vec4<f32>(pow(max(color,vec3<f32>(0.0)),vec3<f32>(2.2)),1.0);
+// One fullscreen triangle. First instance carries the user sharpness percentage.
+struct Screen {
+    @builtin(position) pos:vec4<f32>,
+    @location(0) uv:vec2<f32>,
+    @location(1) @interpolate(flat) sharp:f32,
+}
+@vertex fn vs_display(@builtin(vertex_index) i:u32,@builtin(instance_index) sharp:u32)->Screen{
+    let p=vec2<f32>(f32((i<<1u)&2u),f32(i&2u));
+    return Screen(vec4<f32>(p*2.0-1.0,0.0,1.0),vec2<f32>(p.x,1.0-p.y),f32(sharp)*0.01);
+}
+@fragment fn fs_display(in:Screen)->@location(0) vec4<f32>{
+    let uv=in.uv;
+    let c=textureSampleLevel(src,samp,uv,0.0).rgb;
+    var color=c;
+    if(in.sharp>0.0){
+        let d=1.0/vec2<f32>(textureDimensions(src));
+        let dx=vec2<f32>(d.x,0.0);
+        let dy=vec2<f32>(0.0,d.y);
+        let n=textureSampleLevel(src,samp,uv-dy,0.0).rgb;
+        let s=textureSampleLevel(src,samp,uv+dy,0.0).rgb;
+        let e=textureSampleLevel(src,samp,uv+dx,0.0).rgb;
+        let w=textureSampleLevel(src,samp,uv-dx,0.0).rgb;
+        // Constrain enhancement both on nearly flat water and bright silhouettes.
+        let lo=min(min(n,s),min(e,w));
+        let hi=max(max(n,s),max(e,w));
+        let span=max(hi,c)-min(lo,c);
+        let strength=in.sharp*1.6*(1.0-smoothstep(vec3<f32>(0.12),vec3<f32>(0.65),span));
+        let limit=min(vec3<f32>(0.045),0.22*span);
+        color=c+clamp((c-0.25*(n+s+e+w))*strength,-limit,limit);
+    }
+    return vec4<f32>(pow(max(color,vec3<f32>(0.0)),vec3<f32>(2.2)),1.0);
 }

@@ -1,5 +1,6 @@
 //! GPU kurulumu ve çizim katmanının ortak parçaları.
 
+pub mod visitors;
 pub mod fishdraw;
 pub mod renderer;
 pub mod ui;
@@ -22,7 +23,7 @@ pub const SH_POST: &str = include_str!("shaders/post.wgsl");
 pub const SH_BLOOM: &str = include_str!("shaders/bloom.wgsl");
 pub const SH_UI: &str = include_str!("shaders/ui.wgsl");
 
-/// common.wgsl içindeki `Globals` ile birebir aynı düzen (496 bayt).
+/// common.wgsl içindeki `Globals` ile birebir aynı düzen (560 bayt).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Globals {
@@ -45,6 +46,10 @@ pub struct Globals {
     pub deep: [f32; 4],
     pub previous: [[f32;4];4],
     pub jitter: [f32;4],
+    pub ocean: [f32;4],
+    pub wake: [f32;4],
+    pub visitor_style: [f32;4],
+    pub coral: [f32;4],
 }
 
 pub struct Gpu {
@@ -302,14 +307,18 @@ impl DynBuffer {
         })
     }
 
+    fn ensure_capacity(&mut self, device: &wgpu::Device, bytes: u64) {
+        if bytes > self.cap {
+            self.cap = bytes.next_power_of_two();
+            self.buf = Self::make(device, self.label, self.cap);
+        }
+    }
+
     pub fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8]) {
         if data.is_empty() {
             return;
         }
-        if data.len() as u64 > self.cap {
-            self.cap = (data.len() as u64).next_power_of_two();
-            self.buf = Self::make(device, self.label, self.cap);
-        }
+        self.ensure_capacity(device, data.len() as u64);
         queue.write_buffer(&self.buf, 0, data);
     }
 }

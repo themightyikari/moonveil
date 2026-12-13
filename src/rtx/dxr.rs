@@ -20,9 +20,18 @@ impl Geometry {
             indices: s.idx.clone(),
             meshes: Vec::new(),
         };
-        let split = s.bare_indices as usize;
-        g.meshes.push((0, s.verts.len(), 0, split));
-        g.meshes.push((0, s.verts.len(), split, s.idx.len() - split));
+        // The seven gardens have separate static BLAS. Select one per frame.
+        // Reef variants are shader-selected and cast their own raster shadows.
+        let shared = s.floor_indices as usize;
+        g.meshes.push((0, s.verts.len(), shared, s.static_indices as usize - shared));
+        // Keep the same triangles in the depth prepass and in the selected BLAS.
+        // The ground is present even with coral disabled.
+        for range in &s.floors {
+            g.meshes.push((0,s.verts.len(),range.start as usize,range.len()));
+        }
+        for range in &s.gardens {
+            g.meshes.push((0,s.verts.len(),range.start as usize,range.len()));
+        }
         for asset in fish {
             let m = &asset.mesh;
             g.meshes.push((g.positions.len(), m.verts.len(), g.indices.len(), m.idx.len()));
@@ -133,15 +142,16 @@ unsafe fn build(cmd: &ID3D12GraphicsCommandList4, inputs: Inputs, dest: &Buffer,
     sync(cmd);
 }
 // Read timestamps only after the ordinary command-slot fence has completed.
-struct Timer {
+pub(super) struct Timer {
     queries: ID3D12QueryHeap,
     readback: Buffer,
     frequency: u64,
     written: Vec<bool>,
+    pub(super) sample: Option<f32>,
     ms: f32,
 }
 impl Timer {
-    unsafe fn new(dev: &ID3D12Device5, commands: &Commands) -> Result<Self> {
+    pub(super) unsafe fn new(dev: &ID3D12Device5, commands: &Commands) -> Result<Self> {
         let n = commands.slots.len();
         let mut q = None;
         dev.CreateQueryHeap(
@@ -157,10 +167,11 @@ impl Timer {
             readback: buffer(dev, n as u64 * 16, D3D12_RESOURCE_STATE_COPY_DEST)?,
             frequency: commands.queue.GetTimestampFrequency()?.max(1),
             written: vec![false; n],
+            sample: None,
             ms: 0.,
         })
     }
-    unsafe fn begin(&mut self, cmd: &ID3D12GraphicsCommandList, slot: usize) {
+    pub(super) unsafe fn begin(&mut self, cmd: &ID3D12GraphicsCommandList, slot: usize) {
         if self.written[slot] {
             let mut addr = std::ptr::null_mut();
             let offset = slot * 16;
@@ -180,12 +191,13 @@ impl Timer {
                 let dt = (*pair.add(1)).saturating_sub(*pair);
                 self.readback.Unmap(0, Some(&D3D12_RANGE::default()));
                 let ms = (dt as f64 * 1000. / self.frequency as f64) as f32;
+                self.sample=Some(ms);
                 self.ms = if self.ms == 0. { ms } else { self.ms * 0.90 + ms * 0.10 };
             }
         }
         cmd.EndQuery(&self.queries, D3D12_QUERY_TYPE_TIMESTAMP, slot as u32 * 2);
     }
-    unsafe fn end(&mut self, cmd: &ID3D12GraphicsCommandList, slot: usize) {
+    pub(super) unsafe fn end(&mut self, cmd: &ID3D12GraphicsCommandList, slot: usize) {
         cmd.EndQuery(&self.queries, D3D12_QUERY_TYPE_TIMESTAMP, slot as u32 * 2 + 1);
         cmd.ResolveQueryData(
             &self.queries,
@@ -349,23 +361,26 @@ impl Trace {
         let g = &frame.globals;
         let identity = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
         self.instances.clear();
-        let mut add = |index: usize, transform: [f32; 12]| {
+        let mut add = |index: usize, material:u32, transform: [f32; 12]| {
             if self.instances.len() < MAX_INSTANCES {
                 self.instances.push(D3D12_RAYTRACING_INSTANCE_DESC {
                     Transform: transform,
-                    _bitfield1: 0xff000000 | index as u32,
+                    _bitfield1: 0xff000000 | material,
                     _bitfield2: 0,
                     AccelerationStructure: self.bottom[index].GetGPUVirtualAddress(),
                 });
             }
         };
-        add(0, identity);
+        const REEFS:usize = crate::scene::Reef::ALL.len();
+        let reef=(g.cam_right[3] as usize).min(REEFS-1);
+        add(0,0,identity);
+        add(1+reef,0,identity);
         if g.cam_up[3] > 0. {
-            add(1, identity);
+            add(1+REEFS+reef,1,identity);
         }
         for (i, list) in frame.fish.iter().enumerate() {
             for f in list {
-                add(i + 2, bytemuck::cast([f.m0, f.m1, f.m2]));
+                add(i + 1 + 2*REEFS,(i+2) as u32, bytemuck::cast([f.m0, f.m1, f.m2]));
             }
         }
         let slot = commands.next as usize % commands.slots.len();

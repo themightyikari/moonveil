@@ -1,5 +1,6 @@
 //! Balık türleri: biçim, doku ve bunların işlemsel üretimi.
 
+pub mod giants;
 pub mod meshgen;
 pub mod species;
 pub mod texgen;

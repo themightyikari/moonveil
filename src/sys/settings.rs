@@ -11,6 +11,8 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub extras:crate::tune::studio::Extras,
+    pub layout: crate::tune::Layout,
     pub tune:crate::tune::Tune,
     pub reef: crate::scene::Reef,
     pub glow: bool,
@@ -28,7 +30,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { tune:Default::default(),reef: Default::default(), glow: true, garden: true, life: true, labels: Labels::Off, panel: true, tod: None, lang: None, screen: Choice::default() }
+        Settings { extras:Default::default(), layout:Default::default(), tune:Default::default(),reef: Default::default(), glow: true, garden: true, life: true, labels: Labels::Off, panel: true, tod: None, lang: None, screen: Choice::default() }
     }
 }
 
@@ -43,6 +45,7 @@ impl Settings {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
             match key.trim() {
+                "dock" => s.layout=crate::tune::Layout::parse(value).unwrap_or_default(),
                 "tune" => s.tune=crate::tune::Tune::parse(value),
                 "reef" => s.reef = crate::scene::Reef::parse(value).unwrap_or_default(),
                 "glow" => s.glow = value != "0",
@@ -59,7 +62,7 @@ impl Settings {
                 "time" => s.tod = value.parse::<usize>().ok().filter(|i| *i < 4),
                 "lang" => s.lang = Lang::from_code(value),
                 "screen" => s.screen = Choice::parse(value).unwrap_or_default(),
-                _ => {}
+                _ => s.extras.read(key.trim(),value)
             }
         }
         s
@@ -73,7 +76,7 @@ impl Settings {
         };
         let tod = self.tod.map(|i| i.to_string()).unwrap_or_else(|| "auto".to_string());
         let lang = self.lang.map(|l| l.code()).unwrap_or("auto");
-        format!("tune={}\nreef={}\nglow={}\ngarden={}\nlife={}\nlabels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", self.tune.save(), self.reef.name(), self.glow as u8, self.garden as u8, self.life as u8, if self.panel { 1 } else { 0 }, self.screen.to_text())
+        format!("tune={}\nreef={}\nglow={}\ngarden={}\nlife={}\nlabels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\ndock={}\n", self.tune.save(), self.reef.name(), self.glow as u8, self.garden as u8, self.life as u8, if self.panel { 1 } else { 0 }, self.screen.to_text(), self.layout.encode()) + &self.extras.save()
     }
 
     /// Dosya yoksa ya da okunamıyorsa varsayılanlar.
@@ -86,7 +89,11 @@ impl Settings {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(p, self.to_text());
+            // Keep the last good settings and whole-scene memories if a write fails.
+            let tmp=p.with_extension(format!("{}.tmp",std::process::id()));
+            if let Err(e)=std::fs::write(&tmp,self.to_text()).and_then(|_|std::fs::rename(&tmp,&p)){
+                eprintln!("Could not save aquarium settings: {e}");
+            }
         }
     }
 }
@@ -209,8 +216,8 @@ mod tests {
     fn settings_survive_a_round_trip() {
         for s in [
             Settings::default(),
-            Settings { tune:crate::tune::Tune::parse("35,45,60,80,0,80,115,55,12,80,50,3,65,50,90,130,120"),labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, reef: crate::scene::Reef::Ember, glow: false, garden: true, life: false },
-            Settings { tune:Default::default(),labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), reef: crate::scene::Reef::Moonveil, glow: true, garden: false, life: true },
+            Settings { extras:Default::default(), layout:crate::tune::Layout::parse("2,1200,9550").unwrap(), tune:crate::tune::Tune::parse("35,45,60,80,0,80,115,55,12,80,50,3,65,50,90,130,120"),labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, reef: crate::scene::Reef::Ember, glow: false, garden: true, life: false },
+            Settings { extras:Default::default(), layout:Default::default(), tune:Default::default(),labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), reef: crate::scene::Reef::Moonveil, glow: true, garden: false, life: true },
         ] {
             assert_eq!(Settings::parse(&s.to_text()), s);
         }

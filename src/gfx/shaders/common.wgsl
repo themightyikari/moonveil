@@ -19,7 +19,11 @@ struct Globals {
     cam_up: vec4<f32>,      // xyz = camera up, w = coral garden enabled
     deep: vec4<f32>,
     previous: mat4x4<f32>,
-    jitter: vec4<f32>,        // x = ambient life enabled
+    jitter: vec4<f32>,
+    ocean: vec4<f32>, // wreck, visitor mode, prehistoric encounters, previous time
+    wake: vec4<f32>, // nearest giant and its scaled body length
+    visitor_style: vec4<f32>, // per-visitor scale and color
+    coral: vec4<f32>, // strength, pulse pattern, speed, reserved
 };
 
 @group(0) @binding(0) var<uniform> G: Globals;
