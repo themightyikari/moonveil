@@ -28,6 +28,10 @@ $('full').onclick=()=>{if(video.requestFullscreen)video.requestFullscreen().catc
 films.forEach(([file,title,duration],i)=>{
  const card=document.createElement('button');card.type='button';card.dataset.screen=i;
  card.innerHTML='<img loading="lazy" alt="" src="art/'+(i?file+'.webp':'social.jpg')+'"><span>▶　'+title+'</span><small>'+Math.floor(duration/60)+':'+pad(duration%60)+'</small>';
+ const poster=card.querySelector('img');
+ const clip=document.createElement('video');
+ clip.muted=true;clip.loop=true;clip.playsInline=true;clip.preload='none';
+ clip.dataset.loop='clip-'+file;clip.poster=poster.src;clip.setAttribute('aria-hidden','true');poster.replaceWith(clip);
  $('films').append(card)
 });
 for(const btn of document.querySelectorAll('[data-screen]'))btn.onclick=()=>screenFilm(+btn.dataset.screen,+btn.dataset.start||0,+btn.dataset.speed||1);

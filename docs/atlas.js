@@ -75,19 +75,25 @@ function tabs(host,values,action){
 function selected(host,i){
  [...$(host).children].forEach((b,j)=>b.setAttribute("aria-pressed",j===i))
 }
-let habitat=0, hour=0;
+let habitat=0, hour=5;
 tabs('habitats',reefs.map(([name])=>'<img src="art/'+key(name)+'-after.webp" alt="">'+name),i=>{history.replaceState(null,"","#reef-"+key(reefs[i][0]));showReef(i)});
-const times=['Studio','07:00','12:00','18:00','22:00'];
+const times=['Studio','07:00','12:00','18:00','22:00','✧ Glow'];
 tabs('time',times,i=>{hour=i;showReef(habitat)});
 function showReef(i){
  habitat=i;
  const [name,clock,glow,shape,story,tip,tone]=reefs[i];
  $('atlas').style.setProperty('--tone',tone);
  selected('habitats',i);selected('time',hour);
- const file="art/"+key(name)+"-"+["after","7","12","18","22"][hour]+".webp";
+ const file=hour===5?"art/motion/glow-"+i+"-1.webp":"art/"+key(name)+"-"+["after","7","12","18","22"][hour]+".webp";
+ const tide=$("tide");tide.hidden=hour!==5;
+ if(hour!==5)tide.pause();
+ if(tide.dataset.loop!==key(name)){
+  tide.pause();tide.removeAttribute('src');tide.load();tide.dataset.loop=key(name);
+ }
+ if(window.watchLoops)watchLoops();
  $("portrait").src=$("large").href=file;
  $("portrait").alt=name+' reef at '+(hour?times[hour]:clock)+'. '+shape+'.';
- $('sceneCaption').textContent=hour?times[hour]+'   /   Native study':clock+'   /   RTX study';
+ $('sceneCaption').textContent=hour===5?'22:00   /   '+glow:hour?times[hour]+'   /   Native study':clock+'   /   RTX study';
  $('number').textContent=pad(i+1)+'  /  07';
  $('place').textContent=name;$('glow').textContent=glow;$('shape').textContent=shape;
  $('story').textContent=story;$('tip').textContent=tip;
