@@ -10,6 +10,8 @@ Open a browser and look for a whale. Start a build and watch the bonito accelera
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/swim.webp" width="100%" alt="Loop of the orca model swimming above the reef. Open the cinema for the trailer."></a><br><b>▶ <a href="https://themightyikari.github.io/moonveil/#cinema">Watch the 28-second trailer</a></b>　·　<a href="docs/films/trailer.mp4">MP4</a>　·　<a href="docs/art/giants.webp">Still frame</a></p>
 
+<p align="center"><a href="#read-the-water">The simulation</a>　·　<a href="#seven-ways-down">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
+
 ## Read the water
 
 | What you see | What drives it | What to try |
@@ -47,6 +49,48 @@ The newest floor pass uses a different mesh for each habitat. Raster depth, moti
 **[Search the field guide](https://themightyikari.github.io/moonveil/#guide)** · [Read all 21 profiles](BESTIARY.md) · [Compare the sharks](https://themightyikari.github.io/moonveil/#sharks)
 
 Only one special giant can occupy the channel. In Auto, the largest eligible process at or above 2,000 MB gets a turn. The owner keeps its model until it closes or drops below 1,600 MB. That gap keeps the silhouette stable when memory usage fluctuates. Other whales can still appear as humpbacks.
+
+## Motion notebook
+
+Follow a sample from the desktop into the tank. The clips below run at normal speed with 10 preview frames per second. Click a preview for the film or follow the code links to see how the movement works.
+
+```mermaid
+flowchart LR
+    A[Live programs or demo] --> B[Species and scale]
+    B --> C[Swim and feed]
+    C --> D[Mesh and pose]
+    E[Visitor clock] --> D
+    D --> F[Reef lighting]
+    F --> G[Desktop]
+```
+
+### 01　A mouth that can take a bite
+
+<a href="docs/films/feeding.mp4"><img src="docs/art/motion-feeding.webp" width="34%" alt="Stacked feeding study, comparing the bream’s jaw movement"></a> <a href="docs/films/sharks.mp4"><img src="docs/art/motion-sharks.webp" width="63%" alt="Megalodon turns above purple corals"></a>
+
+*Left • A stacked bream comparison. Right • The rebuilt megalodon in profile.*
+
+Try a click on the fish itself. As the flake arrives, the upper and lower jaw turn around their own pivots. A recessed lining unfolds into the opening. The previous pose is retained so that the moving lip has a useful motion vector. On the megalodon, moving the mouth underneath a projecting snout was as important as changing the angle of the jaw.
+
+[Jaw deformation](src/gfx/shaders/fish.wgsl#L92-L137) · [Large-animal geometry](src/fish/giants.rs) · [Earlier and revised shark profiles](https://themightyikari.github.io/moonveil/#sharks)
+
+### 02　Why the tentacles trail
+
+[![The two long squid feeding clubs follow the shorter arms as the mantle contracts](docs/art/motion-tides.webp)](docs/films/tides.mp4)
+
+*Giant squid • Opening four seconds of Seven Lights.*
+
+Pick **Ocean + → Squid**. Start at the mantle and follow a single arm to the tip. The base turns before the tip. The two long tentacles carry a slower wave to the paddle-shaped clubs. The renderer applies the pose again for the earlier frame when estimating motion.
+
+[Arm and club motion](src/gfx/shaders/visitors.wgsl#L38-L105) · [Anatomy test](src/gfx/visitors.rs#L225-L271) · [Visitor scheduler](src/gfx/visitors.rs#L31-L89)
+
+### 03　An appointment at the reef
+
+![A creature selected in the field guide dock](docs/art/tab5.webp)
+
+Select **Creatures → Ambient** and leave Life on. The cleaner wrasse waits near shelter until it has a suitable client. A client holds station while the cleaner approaches and pecks. A burst or a feeding event can interrupt the visit. The little pause in the school is a useful clue that two animals are responding to each other.
+
+[Visit decisions](src/sim/behavior.rs#L162-L230) · [Cleaner behavior](src/sim/cleaner.rs#L15-L115) · [The memory thresholds for giants](src/sim/mod.rs#L199-L203)
 
 ## Screening room
 
