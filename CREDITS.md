@@ -10,6 +10,10 @@ The original project’s material in [media](media) includes the daylight frame 
 
 In-game guide references include the [Monterey Bay Aquarium](https://www.montereybayaquarium.org/animals/animals-a-to-z), [NOAA Fisheries](https://www.fisheries.noaa.gov/species-directory), [Waikīkī Aquarium](https://www.waikikiaquarium.org/), [Oceana](https://oceana.org/marine-life/) and [Natural History Museum](https://www.nhm.ac.uk/). The profiles describe artistic models and their simulated roles. Extinct animal colors, motion and body proportions are interpretations.
 
+## Windows distribution
+
+The combined Moonveil executable and optional setup helper are distributed under [GPL-3.0-or-later](LICENSE-streamline.txt). The [release](https://github.com/themightyikari/moonveil/releases/tag/v1.0.5) includes corresponding source. The installer uses [Inno Setup](https://jrsoftware.org/). The helper includes license text from [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) for review. NVIDIA runtime binaries are downloaded separately under NVIDIA’s own terms.
+
 ## Source and components
 
 - Original aquarium code retains **Copyright (c) 2026 The PC Aquarium authors** and its [MIT notice](LICENSE).

@@ -31,7 +31,7 @@ The experimental DirectX 12 path issues inline DXR 1.1 queries before upscaling.
 
 Select the output first and the input second. At 16∶9, 1280 × 720 contains 921,600 pixels. A 2560 × 1440 target has four times that many. The lab’s resolution pair uses the native renderer at full and half scale. The earlier timing study used a separate RTX path.
 
-The GPU page calls its experimental neural integration “DLSS 5”. That label alone cannot establish which provider or model is active. Check the measured stage, resolution, pass count and timings. A pre pass sees the smaller scene. A post pass sees the larger output. One to four passes can be requested. Feature availability depends on external components. Keep the camera fixed when comparing runs and wait for resource allocation to settle. [Runtime integration](src/rtx.rs) · [Bindings](src/streamline.rs)
+In 1.0.5 the public `--dx12` route uses a regular DXGI swap chain. Ray queries and the aquarium interpolator run independently of Streamline. If the optional runtime passes verification, Moonveil requests only DLSS feature 0 on the selected adapter, tags color, depth and motion and checks the evaluation result. Without SR it disables subpixel jitter and retains motion history for interpolation. The earlier experimental “DLSS 5” controls require a different provider. The public downloader supplies neither that provider nor NVIDIA Frame Generation. [Runtime integration](src/rtx.rs) · [Bindings](src/streamline.rs) · [Downloader](tools/release/DlssSetup.cs)
 
 ### Frame generation and budgets
 

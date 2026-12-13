@@ -114,6 +114,7 @@ impl Dock {
         match (self.tab, self.page) {
             (1, _) => ("Fish", Tune::indices(1)),
             (2, _) => ("Light", Tune::indices(2)),
+            (3, 1) if self.standalone => ("DLSS SR", &[ENABLE]),
             (3, 1) => (DLSS, DLSS_FIELDS),
             (3, 2) => ("Pacing", &[DYNAMIC, FG, CAP]),
             (3, 3) => ("Rays", Tune::indices(4)),

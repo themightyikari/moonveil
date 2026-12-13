@@ -1,4 +1,8 @@
-# Moonveil 1.0.4
+# Moonveil 1.0.5
+
+[Windows installer](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/latest)
+
+Choose Native for the standard aquarium or DX12 for ray tracing, motion interpolation and optional DLSS Super Resolution. Open **GPU → DLSS SR** in DX12 to see whether the current frame used the optional runtime. Quit the active aquarium from the tray before switching between Start menu shortcuts.
 
 ## Reef floors
 
@@ -23,7 +27,7 @@ Select a thumbnail to switch habitats while keeping your controls. The renderer 
 
 Use **Try** for an unsaved slot. A starts with a Moonveil night arc, B a Pacific dawn dolly and C a Ruins sunset tripod. Starter looks retain the current graphics pipeline, sound level, visitor rules and species choices. **Undo** returns to the previous scene. **Save** replaces a starter with your own memory. Saved slots show **Load** and require a second click to overwrite. Each slot holds the habitat, time setting, lighting, garden, creature settings, camera, ambient sound, labels and tuning including GPU controls. Live applications, positions, language, display selection and dock layout remain independent.
 
-The original **Save / Load** library keeps its own page and all-tuning presets. The pinned wallpaper profile overrides its six neural settings on wallpaper startup. This release leaves existing profiles in place. Settings are in `%APPDATA%\PC Aquarium Studio\settings.txt`. The library and pin remain in `presets.json` and `wallpaper-dlss5.txt`.
+The original **Save / Load** library keeps its own page and all-tuning presets. In the experimental edition, the pinned wallpaper profile overrides its six neural settings on wallpaper startup. This release leaves existing profiles in place. Settings are in `%APPDATA%\PC Aquarium Studio\settings.txt`. The library and pin remain in `presets.json` and `wallpaper-dlss5.txt`.
 
 ## Light and gardens
 
@@ -57,7 +61,7 @@ Orcas and megalodons remain memory-triggered visitors sharing one special giant 
 
 ## Performance and verification
 
-The RTX wallpaper uses depth and motion vectors for the aquarium's own interpolation. The output rate includes generated frames. The base rate counts simulation and rendered frames. A 60 FPS output typically uses 30 base FPS. Under pressure the cadence can change to 20 base frames per second. **GPU → Pacing** reports the output lows. **Full detail** keeps the configured scene resolution and ray count. The adaptive quality controls are optional. Full coverage pauses normal wallpaper updates.
+The DX12 wallpaper uses depth and motion vectors for the aquarium's own interpolation. The output rate includes generated frames. The base rate counts simulation and rendered frames. A 60 FPS output typically uses 30 base FPS. Under pressure the cadence can change to 20 base frames per second. **GPU → Pacing** reports the output lows. **Full detail** keeps the configured scene resolution and ray count. The adaptive quality controls are optional. Full coverage pauses normal wallpaper updates.
 
 For a reproducible test, keep the monitor, habitat, time option, open apps and GPU profile constant. A timed local run can use `--wallpaper --tab 4 --exit-after 120 --no-throttle`. This diagnostic switch bypasses coverage throttling. Use the normal shortcut for everyday operation. Compare the median and p99 submission intervals, rolling lows and base rate. The two lows use the slowest 18 and single slowest intervals in a full 1,800-frame window. They measure submission timing, not a direct physical display measurement.
 

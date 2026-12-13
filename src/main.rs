@@ -83,6 +83,7 @@ Kullanım: pc-aquarium [seçenekler]
   --prehistory       Tarih öncesi ziyaretçileri etkinleştir
   --controls         Çalışan akvaryumun denetimlerini aç
   --dynamic-fg       Dinamik kare üretimini 60 FPS hedefine ayarla
+  --dx12             DXR ve isteğe bağlı DLSS Super Resolution
   --native           RTX eklentisi olmadan başlat
   --life             Denizanası ve fener balığı (J, kapatmak için --no-life)
   --garden           Mercan bahçesi (C, kapatmak için --no-garden)
@@ -119,6 +120,7 @@ Usage: pc-aquarium [options]
   --prehistory       Include prehistoric visitors in the rotation
   --controls         Show the dock in wallpaper mode
   --dynamic-fg       Enable the plugin's 60 FPS target
+  --dx12             Enable DXR and optional DLSS Super Resolution
   --native           Skip the local RTX runtime
   --life             Jellies and lanternfish (J, disable with --no-life)
   --garden           Coral garden (C, disable with --no-garden)
@@ -202,7 +204,12 @@ struct Cli {
 }
 
 fn parse_args() -> Result<Option<Cli>, String> {
-    parse_options(std::env::args().skip(1).collect(),Settings::load())
+    let mut saved = Settings::load();
+    if std::env::args().any(|a| a.eq_ignore_ascii_case("--dx12")) && !Settings::exists() {
+        saved.tune.0[tune::DYNAMIC] = 1;
+        saved.tune.0[tune::SCALE] = 66;
+    }
+    parse_options(std::env::args().skip(1).collect(), saved)
 }
 fn parse_options(args:Vec<String>, saved:Settings)->Result<Option<Cli>,String>{
     // Önce kayıtlı ayarlar, sonra komut satırı: komut satırı baskındır.
@@ -261,7 +268,7 @@ fn parse_options(args:Vec<String>, saved:Settings)->Result<Option<Cli>,String>{
             a if a.starts_with("/p") || a.starts_with("/c") => return Ok(None),
             "--wallpaper" | "-w" => cli.mode = Mode::Wallpaper,
             "--fullscreen" | "-f" => cli.mode = Mode::Fullscreen,
-            "--native" => {},
+            "--native" | "--dx12" => {},
             "--prehistory" => cli.opts.tune.0[tune::PREHISTORY]=1,
             "--dynamic-fg" => cli.opts.tune.0[tune::DYNAMIC]=1,
             "--visitors" => cli.opts.tune.0[tune::VISITORS]=(number(value("--visitors")?,"--visitors")? as u32).min(7),
@@ -443,7 +450,7 @@ fn parse_options(args:Vec<String>, saved:Settings)->Result<Option<Cli>,String>{
         }
         i += 1;
     }
-    if cli.mode==Mode::Wallpaper && cli.shot.is_none() && cli.gallery.is_none() && cli.reel.is_none() && !cli.opts.demo && !args.iter().any(|arg|arg.eq_ignore_ascii_case("--tune")) {
+    if cli.mode==Mode::Wallpaper && cli.shot.is_none() && cli.gallery.is_none() && cli.reel.is_none() && !cli.opts.demo && !args.iter().any(|a| a.eq_ignore_ascii_case("--dx12")) && !args.iter().any(|arg|arg.eq_ignore_ascii_case("--tune")) {
         tune::wallpaper_default(&mut cli.opts.tune);
     }
     Ok(Some(cli))
@@ -1056,6 +1063,8 @@ impl App {
         };
         let rt=if mode==Mode::Saver{None}else{rtx::Present::open(&core.gpu,hwnd,w,h)};
         core.hud.dock.rtx=rt.is_some();
+        core.hud.dock.standalone=streamline::standalone();
+        core.hud.dock.sr_available=rt.is_some() && streamline::available();
         core.hud.dock.dxr_failed=false;
         core.hud.dock.tracing=false;
         if self.cli.exit_after.is_some() && self.cli.opts.demo && std::env::var_os("STUDIO_RAYS").is_some(){core.hud.dock.page=3;}
@@ -2405,6 +2414,7 @@ mod tests {
         let mode=|args:&[&str]| parse_options(args.iter().map(|s|s.to_string()).collect(),Settings::default()).unwrap().unwrap().mode;
         assert_eq!(mode(&[]),Mode::Wallpaper);
         assert_eq!(mode(&["--controls"]),Mode::Wallpaper);
+        assert_eq!(mode(&["--dx12", "--controls"]),Mode::Wallpaper);
         assert_eq!(mode(&["--wallpaper","--controls"]),Mode::Wallpaper);
         assert_eq!(mode(&["--window","--controls"]),Mode::Window);
         assert_eq!(mode(&["--fullscreen"]),Mode::Fullscreen);

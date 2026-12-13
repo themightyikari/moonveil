@@ -39,6 +39,7 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Settings {
+    pub fn exists() -> bool { path().is_some_and(|p| p.is_file()) }
     pub fn parse(text: &str) -> Settings {
         let mut s = Settings::default();
         for line in text.lines() {
@@ -161,10 +162,20 @@ mod reg {
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_NAME: &str = "PC Aquarium Studio";
 
+// Keep the public installer and the tray on the same per-user Run value.
+// Preserve the existing entry of a separately provisioned Studio copy.
+fn run_name() -> &'static str {
+    if std::env::current_exe().is_ok_and(|exe| exe.with_file_name("Moonveil-DLSS-Setup.exe").is_file()) {
+        "Moonveil Studio"
+    } else {
+        RUN_NAME
+    }
+}
+
 /// Windows açılışında (duvar kâğıdı olarak) başlatılıyor mu?
 #[cfg(windows)]
 pub fn autostart_enabled() -> bool {
-    reg::read(RUN_KEY, RUN_NAME).is_some()
+    reg::read(RUN_KEY, run_name()).is_some()
 }
 
 /// Açılışta başlatmayı açar ya da kapatır. Kayıt, uygulamanın o anki konumunu gösterir.
@@ -172,9 +183,14 @@ pub fn autostart_enabled() -> bool {
 pub fn set_autostart(on: bool) -> Result<(), String> {
     if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        reg::write(RUN_KEY, RUN_NAME, &format!("\"{}\" --wallpaper", exe.display()))
+        let backend = if std::env::args().any(|a| a.eq_ignore_ascii_case("--native")) {
+            " --native"
+        } else if std::env::args().any(|a| a.eq_ignore_ascii_case("--dx12")) {
+            " --dx12"
+        } else { "" };
+        reg::write(RUN_KEY, run_name(), &format!("\"{}\"{backend} --wallpaper", exe.display()))
     } else {
-        reg::delete(RUN_KEY, RUN_NAME)
+        reg::delete(RUN_KEY, run_name())
     }
 }
 

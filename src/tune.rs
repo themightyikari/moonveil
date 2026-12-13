@@ -270,6 +270,8 @@ pub struct Dock {
     pub nr_active: bool,
     pub sr: bool,
     pub rtx: bool,
+    pub standalone: bool,
+    pub sr_available: bool,
     pub tracing: bool,
     pub ray_ms: f32,
     pub monitor: monitor::Monitor,
@@ -604,7 +606,7 @@ impl Dock {
         let mut gap = if self.tab==2 {32.} else if self.tab == 1 { 34. } else { 40. };
         if self.tab == 3 {
             let bw = (width - 12. * s) / 4.;
-            for (j, name) in ["Display", "DLSS 5", "Pacing", "Rays"].iter().enumerate() {
+            for (j, name) in ["Display", if self.standalone {"DLSS SR"} else {"DLSS 5"}, "Pacing", "Rays"].iter().enumerate() {
                 self.button(
                     p,
                     [l + (bw + 4. * s) * j as f32, y + 71. * s, bw, 25. * s],
@@ -630,6 +632,23 @@ impl Dock {
                         "Use the Moonveil RTX edition."
                     },
                 );
+                return;
+            }
+            if self.standalone && self.page == 1 {
+                if !self.rtx {
+                    p.text(l, cy + 20.*s, 13.*s, true, white, "Native graphics");
+                    p.text(l, cy + 46.*s, 12.*s, false, dim, "Quit and open Moonveil DX12.");
+                } else if !self.sr_available {
+                    p.text(l, cy + 20.*s, 13.*s, true, white, "DLSS SR unavailable");
+                    p.text(l, cy + 46.*s, 12.*s, false, dim, "Run Moonveil DLSS Setup from Start.");
+                    p.text(l, cy + 66.*s, 12.*s, false, dim, "Requires a compatible GPU and driver.");
+                } else {
+                    self.toggle(p, [l, cy, width, 26.*s], s, "DLSS Super Resolution", 43, self.tune.0[ENABLE] != 0, mouse);
+                    let state = if self.tune.0[ENABLE] == 0 { "Off" } else if !self.sr { "Inactive · using raster fallback" }
+                        else if scene == target { "DLAA · native resolution" } else { "Active · depth + motion vectors" };
+                    p.text(l, cy + 46.*s, 12.*s, true, teal, state);
+                    p.text(l, cy + 72.*s, 12.*s, false, dim, "Set input and output under Display.");
+                }
                 return;
             }
             if !self.rtx && self.page == 1 {
@@ -687,7 +706,7 @@ impl Dock {
                     gap = 36.;
                 }
                 2 => {
-                    if self.rtx {
+                    if self.rtx && (self.wallpaper_rtx || !self.standalone) {
                         self.toggle(
                             p,
                             [l, cy, width, 26. * s],
@@ -699,7 +718,7 @@ impl Dock {
                         );
                         cy += 37. * s;
                     }
-                    ids = if !self.rtx || self.tune.0[DYNAMIC] != 0 {
+                    ids = if !self.rtx || self.standalone || self.tune.0[DYNAMIC] != 0 {
                         &[CAP]
                     } else {
                         &[CAP, FG]
@@ -713,7 +732,7 @@ impl Dock {
                         let rate = if *v > 0. { format!("{v:.1} fps") } else { "Sampling".into() };
                         p.text(x + 46. * s, row + 30. * s, 11.5 * s, true, teal, &rate);
                     }
-                    if self.rtx && self.tune.0[DYNAMIC] != 0 {
+                    if self.rtx && (!self.standalone || self.wallpaper_rtx) && self.tune.0[DYNAMIC] != 0 {
                         p.text(
                             l,
                             y + 190. * s,
@@ -967,6 +986,10 @@ impl Dock {
             ],
         };
         if self.tab == 3 && self.rtx {
+            if self.standalone {
+                lines[1] = if self.sr { "DLSS SR · depth + motion".into() } else { "DirectX 12 · raster scaling".into() };
+                lines[2] = if self.interpolating { "Wallpaper interpolation · 60 FPS target".into() } else { "Interpolation available in wallpaper".into() };
+            }
             if self.page == 2 && self.interpolating {
                 let (one, point) = self.output_lows;
                 lines[0] = format!("GPU interpolation  ·  {:.0} FPS", self.measured);
@@ -985,7 +1008,7 @@ impl Dock {
                 lines[2] = if self.tracing && self.ray_ms > 0. {
                     format!("Ray tracing  ·  {:.2} ms GPU", self.ray_ms)
                 } else if self.tracing {
-                    "Tracing before DLSS".into()
+                    "Tracing before composition".into()
                 } else {
                     "Adjust settings, then switch it on.".into()
                 };
@@ -1207,6 +1230,29 @@ mod tests {
         assert!((times.lows().1 - 40.).abs() < 0.01);
         times.clear();
         assert_eq!(times.lows(), (0., 0.));
+    }
+    #[test]
+    fn standalone_controls_match_available_features() {
+        let mut p = Painter::new();
+        let mut d = Dock { standalone: true, rtx: true, tab: 3, page: 1,
+            window: (1280, 720), ..Default::default() };
+        for (page, sr, wallpaper, index, expected) in [
+            (1, false, true, ENABLE, 1),
+            (1, true, true, ENABLE, 0),
+            (2, true, false, DYNAMIC, 0),
+            (2, true, true, DYNAMIC, 1),
+            (3, false, true, RT_ON, 0),
+        ] {
+            d.page = page;
+            d.sr_available = sr;
+            d.wallpaper_rtx = wallpaper;
+            p.begin();
+            d.clear();
+            d.draw(&mut p, [0., 0., 278., 420.], 1., None, 1, 2, "Moonveil");
+            d.press((32., 117.));
+            assert_eq!(d.tune.0[index], expected);
+            d.drag = None;
+        }
     }
     #[test]
     fn dynamic_toggle_preserves_manual_multiplier() {

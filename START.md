@@ -2,6 +2,25 @@
 
 [Back to the aquarium](README.md) · [Detailed manual](MOONVEIL.md) · [Hardware and timing](ENGINEERING.md)
 
+## Install on Windows
+
+[Download Moonveil for Windows x64](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Release notes and checksums](https://github.com/themightyikari/moonveil/releases/latest)
+
+1. Save **Moonveil-Setup-x64.exe** from this project’s GitHub Releases. The file is unsigned. Check the release hash with `Get-FileHash .\Moonveil-Setup-x64.exe` in PowerShell before running it.
+2. Run the wizard. Leave **DirectX 12** unchecked for Native or select it for the DX12 wallpaper. Desktop and sign-in shortcuts are optional. The default installation folder is `%LOCALAPPDATA%\Programs\Moonveil`.
+3. Select **Launch Moonveil**. Reopening the shortcut brings up controls. To switch renderer, quit the aquarium from the tray, then open **Moonveil Native** or **Moonveil DX12** in Start.
+4. In DX12, open **GPU → Rays** to check DXR 1.1. Under **Pacing**, Dynamic FG uses Moonveil’s wallpaper interpolator. Neither requires a separate download. The 60 FPS target depends on hardware and workload.
+
+## Optional DLSS Super Resolution
+
+1. Choose the optional download on the DX12 finish screen or quit Moonveil and open **Moonveil DLSS Setup** in Start.
+2. Review the included NVIDIA license to the end. If you agree, check the box and click **Download and install**. Skip leaves the aquarium fully usable offline.
+3. The helper fetches the [official Streamline 2.14.16 x64 archive](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) from GitHub (276 MB), checks its SHA-256 and installs four release DLLs plus notices beside Moonveil. Allow about 400 MB of free space during setup.
+4. Open **Moonveil DX12 → GPU → DLSS SR** to check live evaluation. Choose **Display** and set **Render at** below **Upscale to** for Super Resolution. Matching sizes request DLAA. Try 720p input on a 1440p display.
+5. To remove the runtime, quit the aquarium and open **Moonveil DLSS Setup** again. The helper asks before removing its files. To remove the entire app, use Windows **Settings → Apps**. Your saved presets and photos remain.
+
+The public installer offers DLSS Super Resolution. The experimental neural passes shown in older captures and NVIDIA Frame Generation are separate features and unavailable in this installer.
+
 ## Build from source
 
 1. Get the [source ZIP](https://github.com/themightyikari/moonveil/archive/refs/heads/moonveil.zip) or clone this fork. Extract the ZIP before opening PowerShell in the folder containing Cargo.toml.
@@ -27,8 +46,9 @@ For a desktop shortcut, target the executable with **--wallpaper --controls** an
 | Path | What it needs | What it can show |
 |---|---|---|
 | Native | Windows x64 and a working wgpu adapter | All reefs, creature animation, raster lighting, camera, dock and photo tools |
-| Experimental RTX | Prepared compatible DirectX 12 runtime, provider components and drivers | Optional reconstruction, display tuning and aquarium wallpaper interpolation |
-| Ray queries | RTX path and DXR 1.1 support | Shadows, occlusion and reflections subject to live capability checks |
+| DX12 | DirectX 12 driver | Display tuning and wallpaper interpolation |
+| DLSS SR | Moonveil DX12, compatible GPU, current driver and optional download | Super Resolution or DLAA |
+| Ray queries | DX12 path and DXR 1.1 support | Shadows, occlusion and reflections subject to live capability checks |
 | Website | Browser with WebP and H.264 support | Local artwork and recordings independent of the renderer |
 
 This is a Windows fork. See the [original PC Aquarium](https://github.com/ahmtsahin/pc-aquarium) for its other platforms. No external runtime DLLs are bundled. Native users do not need to find additional plug-ins.
@@ -67,7 +87,7 @@ Combine Garden, Glow and Reef glow. Reef follows the local animation. Steady, Pu
 <details>
 <summary><b>4　 GPU</b></summary>
 
-Display sets output and scene sizes. The optional RTX path also offers neural stage, passes, frame pacing and ray controls. An unavailable provider limits the controls you can use. Check live status before assuming an effect is active.
+Display sets output and scene sizes. DX12 adds Pacing and Rays. DLSS SR reports live availability. Earlier dock artwork shows experimental controls.
 
 ![GPU controls using demo data](docs/art/tab3.webp)
 
@@ -127,8 +147,8 @@ Select a live habitat preview. Try a scene, undo it, then save a favorite to A, 
 
 - **Black or stationary desktop.** Reveal the desktop, check the tray for Resume, then use the controls shortcut. Manual pause persists until resumed or the application closes. A cold start can take several seconds.
 - **Shader compiler missing.** Verify the SDK x64 compiler path with `Get-Command dxc.exe` or check the full file selected by DXC.
-- **GPU controls unavailable.** Launch the native preview above. The public source does not include the optional proprietary runtime.
-- **A new setting disappeared.** A pinned wallpaper neural preset can override its fields on entry. Select Last used or update the pinned slot.
+- **GPU controls unavailable.** Quit the running instance and start Moonveil DX12. Check the driver and GPU. If DLSS files are incomplete, use Moonveil DLSS Setup to remove them, then run the helper again. Native remains available.
+- **A new setting disappeared.** Check the active preset. Pinned neural settings only apply to the separate experimental build.
 - **Need memory back.** Use Quit in the tray. Pause keeps the scene resident. Remove only your Moonveil startup shortcut if you no longer want automatic launch.
 
 Settings live under `%APPDATA%\PC Aquarium Studio`. Back up settings.txt, presets.json and wallpaper-dlss5.txt before moving an installation. Photographs go to the PC Aquarium Studio folder in Pictures.

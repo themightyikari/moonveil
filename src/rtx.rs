@@ -27,7 +27,13 @@ static START: OnceLock<[u32; 7]> = OnceLock::new();
 pub fn prepare(t: Tune, wallpaper: bool) {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };
-    if !dir.join("mfg/MFGUnlocker.dll").is_file() || std::env::args().any(|s| s == "--native") {
+    if std::env::args().any(|s| s.eq_ignore_ascii_case("--native")) { return; }
+    if std::env::args().any(|s| s.eq_ignore_ascii_case("--dx12")) {
+        std::env::set_var("PC_AQUARIUM_BACKEND", "dx12");
+        let _ = START.set(t.neural());
+        return;
+    }
+    if !dir.join("mfg/MFGUnlocker.dll").is_file() {
         return;
     }
     if configure(t, wallpaper).is_err() {
@@ -222,6 +228,7 @@ pub struct Present {
     sample_fence:u64,
     dxr: Option<dxr::Trace>,
     dxr_failed: bool,
+    sr_failed: bool,
     telemetry: Telemetry,
     swap: IDXGISwapChain3,
     commands: Commands,
@@ -273,11 +280,11 @@ impl Present {
                 .as_hal::<wgpu::hal::api::Dx12, _, _>(|d| d.map(|d| (d.raw_device().clone(), d.raw_queue().clone())))?;
             sl::init(&device);
             if let Some(why) = sl::status() {
-                eprintln!("RTX disabled: {why}");
-                return None;
+                eprintln!("Streamline unavailable: {why}");
+                if !sl::standalone() { return None; }
             }
             let base: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
-            let factory = sl::upgrade_factory(&base)?;
+            let factory = if sl::standalone() { base } else { sl::upgrade_factory(&base)? };
             let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: w,
                 Height: h,
@@ -297,13 +304,14 @@ impl Present {
                 .ok()?;
             let commands = Commands::new(&device, queue).ok()?;
             sl::reflex_mode(1);
-            eprintln!("Studio DX12 Streamline ready");
+            eprintln!("Studio DX12 ready, Streamline available={}", sl::available());
             let span=device.cast::<ID3D12Device5>().ok().and_then(|d|dxr::Timer::new(&d,&commands).ok());
             Some(Self {
                 span, sample_fence:0,
                 device,
                 dxr: None,
                 dxr_failed: false,
+                sr_failed: false,
                 telemetry: Telemetry::new(),
                 swap,
                 commands,
@@ -536,7 +544,7 @@ impl Present {
         c.hud.dock.dxr_failed = self.dxr_failed;
         c.hud.dock.tracing = trace_enabled;
         c.hud.dock.ray_ms = self.dxr.as_ref().map_or(0., |v| v.time_ms());
-        if self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
+        if !sl::standalone() && self.requested != t.neural() && c.hud.dock.drag.is_none() && n % 3 == 1 {
             match configure(t, c.wallpaper) {
                 Ok(()) => {
                     self.requested = t.neural();
@@ -562,7 +570,7 @@ impl Present {
             self.output = Output::default();
             c.hud.dock.measured = 0.;
         }
-        let fg = if interpolating || ow.min(oh) < 540 {
+        let fg = if sl::standalone() || interpolating || ow.min(oh) < 540 {
             1
         } else if t.0[DYNAMIC] != 0 {
             2
@@ -599,7 +607,10 @@ impl Present {
         k.reset = u8::from(self.last.is_none());
         k.mvec_scale = [1. / w as f32, 1. / h as f32];
         let phase = ((n - 1) % 16 + 1) as u32;
-        k.jitter = [halton(phase, 2), halton(phase, 3)];
+        if t.0[ENABLE] == 0 { self.sr_failed = false; }
+        let use_sr = sl::available() && (!sl::standalone() || (t.0[ENABLE] != 0 && !self.sr_failed));
+        if use_sr != c.hud.dock.sr { k.reset = 1; }
+        k.jitter = if use_sr { [halton(phase, 2), halton(phase, 3)] } else { [0.; 2] };
         g.previous = prior.to_cols_array_2d();
         g.jitter = [
             k.jitter[0]*rw as f32/w as f32,
@@ -662,7 +673,7 @@ impl Present {
         };
         // The three inputs are read-only. The fourth target is owned by DLSS until
         // evaluation ends. All commands run in-order on wgpu's own direct queue.
-        let ok = unsafe {
+        let ok = use_sr && unsafe {
             self.commands.record(|cmd| {
                 for r in [&a, &d, &m] {
                     barrier(cmd, r, RT, READ)
@@ -708,7 +719,12 @@ impl Present {
                 result
             })?
         };
-        self.last = ok.then_some(cam.view_proj);
+        if use_sr && !ok && sl::standalone() { self.sr_failed = true; }
+        // Motion interpolation needs history even when Super Resolution is off.
+        if n == 1 || ok != c.hud.dock.sr {
+            eprintln!("DX12 frame {n}: DXR={} SR={} input={w}x{h} output={tw}x{th}", im.trace_enabled, ok);
+        }
+        self.last = (ok || !use_sr).then_some(cam.view_proj);
         c.hud.dock.sr = ok;
         c.renderer.composite(
             &c.gpu,
@@ -826,7 +842,7 @@ impl Present {
                 self.tries = 0;
             }
         }
-        if n % 15 == 1 {
+        if !sl::standalone() && n % 15 == 1 {
             let _ = self.telemetry.poll.try_send(());
         }
         {
@@ -867,7 +883,7 @@ impl Present {
                     c.hud.dock.neural_ms = s["dlss5GpuMs"].as_f64().unwrap_or(-1.) as f32;
                 }
             }
-            if n % 60 == 1 && (n <= 61 || std::env::var_os("STUDIO_CHECK").is_some()) {
+            if !sl::standalone() && n % 60 == 1 && (n <= 61 || std::env::var_os("STUDIO_CHECK").is_some()) {
                 eprintln!(
                     "RTX frame {n}  SR={ok}  FG={code:#x} presented={presented}  NR={}  eval={}  {}x{}",
                     c.hud.dock.nr_active, self.attempts, w, h

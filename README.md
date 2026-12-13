@@ -1,6 +1,6 @@
 <p align="center"><a href="https://themightyikari.github.io/moonveil/"><img src="docs/art/social.jpg" width="100%" alt="Moonveil · PC Aquarium Studio. An orca passes above a violet reef."></a></p>
-<p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.4 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
-<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="#start-a-tank">Build for Windows</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
+<p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.5 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
+<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
 
 # Moonveil
 
@@ -109,6 +109,22 @@ These films document several development builds. The atlas stills show the 1.0.4
 
 ## Start a tank
 
+**[Download Moonveil for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe)**　·　[Release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/latest)
+
+Run the 7.2 MB installer and choose **Launch Moonveil**. Your aquarium starts behind the desktop icons. Open the shortcut again to bring back the dock. The installer is unsigned, so Windows may show an unknown publisher warning. No compiler, account or network connection is needed after downloading the base installer.
+
+| Choose | What you get |
+|---|---|
+| **Moonveil Native** | All seven reefs, live process fish, sound and photo tools. Start here for the simplest setup. |
+| **Moonveil DX12** | Ray tracing on DXR 1.1 hardware and Moonveil’s wallpaper interpolation. Both work offline. |
+| **Moonveil DLSS Setup** | Optional Super Resolution on supported GPUs. Review the terms, then download directly from NVIDIA’s GitHub release. |
+
+To change graphics modes, **quit from the tray first**, then launch the other shortcut from Start. [DLSS walkthrough and removal](START.md#optional-dlss-super-resolution)
+
+<details>
+<summary><b>Build from source</b></summary>
+
+
 **[Download the source ZIP](https://github.com/themightyikari/moonveil/archive/refs/heads/moonveil.zip)** · [Windows setup and controls](START.md) · [Troubleshooting](START.md#troubleshooting)
 
 Install stable Rust for Windows x64 MSVC, Visual Studio C++ Build Tools and the Windows SDK. Make the SDK’s DirectX Shader Compiler available as `dxc.exe` on PATH or set `DXC` to its full path. From the extracted source folder run
@@ -118,7 +134,9 @@ cargo build --release --locked --bin pc-aquarium
 .\target\release\pc-aquarium.exe --wallpaper --controls
 ```
 
-The standard build runs the native aquarium. The optional RTX path requires a separately prepared runtime. This source repository excludes proprietary plug-ins and model binaries. [Upstream releases](https://github.com/ahmtsahin/pc-aquarium/releases) contain Ahmet’s original edition.
+Use `--dx12` to try the standalone DirectX 12 path. [Build the installer](tools/release/WINDOWS.md) or visit [upstream releases](https://github.com/ahmtsahin/pc-aquarium/releases) for Ahmet’s original edition.
+
+</details>
 
 ![Pacific open with the floating aquarium dock](docs/art/controls.webp)
 
@@ -126,7 +144,7 @@ The standard build runs the native aquarium. The optional RTX path requires a se
 
 ## Inside the renderer
 
-The native path uses Rust, wgpu and WGSL. The experimental RTX wallpaper path adds inline DXR 1.1, optional reconstruction and an aquarium-specific motion interpolator. The dock’s “DLSS 5” label refers to an experimental integration. Hardware support and feature availability depend on the installed provider. The measured generated frames below come from Moonveil’s interpolator.
+The native path uses Rust, wgpu and WGSL. The public DX12 edition adds inline DXR 1.1, optional DLSS Super Resolution and aquarium-specific motion interpolation. The following measurements come from an earlier experimental build. Its separate neural provider and NVIDIA Frame Generation are outside the public installer. Moonveil’s interpolator generated the measured intermediate frames.
 
 | RTX 3080 · 1.0.4 | Base FPS | Output FPS | 1% low | 0.1% low | Longest interval |
 |---|---:|---:|---:|---:|---:|

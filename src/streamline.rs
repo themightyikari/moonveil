@@ -316,6 +316,9 @@ struct Api {
     new_frame_token: unsafe extern "C" fn(*mut Token, *const u32) -> i32,
     set_constants: unsafe extern "C" fn(*const Constants, Token, *const Viewport) -> i32,
     set_tag_for_frame: unsafe extern "C" fn(Token, *const Viewport, *const ResourceTag, u32, *mut c_void) -> i32,
+    generation: Option<Generation>,
+}
+struct Generation {
     dlssg_set_options: unsafe extern "C" fn(*const Viewport, *const DlssgOptions) -> i32,
     dlssg_get_state: unsafe extern "C" fn(*const Viewport, *mut DlssgState, *const DlssgOptions) -> i32,
     reflex_set_options: unsafe extern "C" fn(*const ReflexOptions) -> i32,
@@ -365,7 +368,7 @@ pub fn status() -> Option<String> {
 /// Sets Streamline up for `device`: right after the host device is made,
 /// before any swap chain.
 pub(crate) fn init(device: &ID3D12Device) {
-    load_mfg_unlocker();
+    // Legacy plug-ins are loaded only by the private startup path in rtx::prepare.
     let found = API.get_or_init(|| load(device));
     match found {
         Ok(_) => tracing::info!("Streamline: on; DLSS frame generation and Reflex go through it, the swap chain is its proxy"),
@@ -415,7 +418,14 @@ pub(crate) fn mfg_unlocker_loaded() -> bool {
     MFG_UNLOCKER_LOADED.load(Relaxed) && !matches!(std::env::var("LARP_MFG_STREAMLINE_MOST").as_deref().map(str::trim), Ok("1"))
 }
 
+pub fn standalone() -> bool {
+    !MFG_UNLOCKER_LOADED.load(Relaxed)
+}
+
 fn folder() -> Option<std::path::PathBuf> {
+    if standalone() {
+        return Some(std::env::current_exe().ok()?.parent()?.join("dlss-2.14.16"));
+    }
     Some(std::env::current_exe().ok()?.parent()?.join("streamline"))
 }
 
@@ -438,6 +448,26 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     }
 }
 
+// Release binaries from the official Streamline v2.14.16 x64 archive.
+// Refuse incomplete installs and other versions before loading any DLL.
+fn check_runtime(dir: &std::path::Path) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    for (name, digest) in [
+        ("sl.interposer.dll", "B1D7395AEBD7B9722841D64DCF7433680020B6A8E421F851C16D5BA0C2182EDF"),
+        ("sl.common.dll", "38EEA3B4209AFC455636EA372B5933D65FCC13BECEC6C84D101DCFC4D8648F75"),
+        ("sl.dlss.dll", "18871EEA87C90345DA97D8109FAA81EA7D5840E8D99B51B55B0E46CFA177F84E"),
+        ("nvngx_dlss.dll", "D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E"),
+    ] {
+        let bytes = std::fs::read(dir.join(name)).map_err(|_| format!("Missing {name}"))?;
+        if format!("{:X}", Sha256::digest(bytes)) != digest {
+            return Err(format!("Unexpected {name}"));
+        }
+    }
+    Ok(())
+}
+
+pub fn available() -> bool { api().is_some() }
+
 fn load(device: &ID3D12Device) -> Result<Api, String> {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     let dir = folder().ok_or("no folder for its files")?;
@@ -445,6 +475,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
     if !interposer.is_file() {
         return Err(format!("no {}", interposer.display()));
     }
+    if standalone() { check_runtime(&dir)?; }
     verify_signature(&interposer)?;
     let path = wide(interposer.as_os_str());
     // SAFETY: a terminated full path to a signed library.
@@ -484,7 +515,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
     };
     // Kept for the run: Streamline may read the preferences' strings later.
     // Its own folder first, then DLSS's (the module's comment).
-    let dlss = dir.parent().map(|p| p.join("dlss").into_os_string());
+    let dlss = dir.parent().filter(|_| !standalone()).map(|p| p.join("dlss").into_os_string());
     let paths: &'static [*const u16] = Box::leak(
         std::iter::once(dir.as_os_str())
             .chain(dlss.as_deref())
@@ -492,7 +523,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
-    let features: &'static [u32; 4] = &[FEATURE_DLSS_G, FEATURE_REFLEX, FEATURE_PCL, 0];
+    let features: &'static [u32] = if standalone() { &[0] } else { &[FEATURE_DLSS_G, FEATURE_REFLEX, FEATURE_PCL, 0] };
     let preferences = Preferences {
         base: Base::new(
             Guid(0x1ca10965, 0xbf8e, 0x432b, [0x8d, 0xa1, 0x67, 0x16, 0xd8, 0x79, 0xfb, 0x14]),
@@ -513,7 +544,9 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
         application_id: 0,
         engine: 0,
         engine_version: c"1.0".as_ptr(),
-        project_id: c"e795b19f-7036-4b13-a246-b47292be15dc".as_ptr(),
+        project_id: if standalone() {
+            c"cdcea43e-6a17-4682-8ef5-96c47d5a995a".as_ptr()
+        } else { c"e795b19f-7036-4b13-a246-b47292be15dc".as_ptr() },
         render_api: 1,
     };
     // SAFETY: preferences of the SDK's layout, alive for the call (its
@@ -539,10 +572,10 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
             vk_physical_device: std::ptr::null_mut(),
         };
         // SAFETY: an adapter description of the SDK's layout, alive for the call.
-        let result = unsafe { supported(FEATURE_DLSS_G, &adapter) };
+        let result = unsafe { supported(if standalone() { 0 } else { FEATURE_DLSS_G }, &adapter) };
         if result != 0 {
             return Err(format!(
-                "DLSS frame generation is not supported here: slIsFeatureSupported result {result} (sl_result.h: 2 the \
+                "Requested DLSS feature unavailable: slIsFeatureSupported result {result} (sl_result.h: 2 the \
                  driver is too old, 3 the system is, 4 hardware-accelerated GPU scheduling is off, 6 or 7 not on this \
                  card)"
             ));
@@ -575,25 +608,27 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
                 new_frame_token,
                 set_constants,
                 set_tag_for_frame,
-                dlssg_set_options: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const Viewport, *const DlssgOptions) -> i32>(
-                    function(FEATURE_DLSS_G, c"slDLSSGSetOptions")?,
-                ),
-                dlssg_get_state: std::mem::transmute::<
-                    *mut c_void,
-                    unsafe extern "C" fn(*const Viewport, *mut DlssgState, *const DlssgOptions) -> i32,
-                >(function(FEATURE_DLSS_G, c"slDLSSGGetState")?),
-                reflex_set_options: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const ReflexOptions) -> i32>(function(
-                    FEATURE_REFLEX,
-                    c"slReflexSetOptions",
-                )?),
-                reflex_sleep: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Token) -> i32>(function(
-                    FEATURE_REFLEX,
-                    c"slReflexSleep",
-                )?),
-                pcl_set_marker: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32, Token) -> i32>(function(
-                    FEATURE_PCL,
-                    c"slPCLSetMarker",
-                )?),
+                generation: if standalone() { None } else { Some(Generation {
+                    dlssg_set_options: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const Viewport, *const DlssgOptions) -> i32>(
+                        function(FEATURE_DLSS_G, c"slDLSSGSetOptions")?,
+                    ),
+                    dlssg_get_state: std::mem::transmute::<
+                        *mut c_void,
+                        unsafe extern "C" fn(*const Viewport, *mut DlssgState, *const DlssgOptions) -> i32,
+                    >(function(FEATURE_DLSS_G, c"slDLSSGGetState")?),
+                    reflex_set_options: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const ReflexOptions) -> i32>(function(
+                        FEATURE_REFLEX,
+                        c"slReflexSetOptions",
+                    )?),
+                    reflex_sleep: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Token) -> i32>(function(
+                        FEATURE_REFLEX,
+                        c"slReflexSleep",
+                    )?),
+                    pcl_set_marker: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32, Token) -> i32>(function(
+                        FEATURE_PCL,
+                        c"slPCLSetMarker",
+                    )?),
+                }) },
             }
         };
         Ok(api)
@@ -731,6 +766,7 @@ fn said(call: &'static str, result: i32) {
 /// False if Streamline refused it.
 pub(crate) fn reflex_mode(mode: u32) -> bool {
     let Some(api) = api() else { return false };
+    let Some(generation) = &api.generation else { return false };
     let options = ReflexOptions {
         base: Base::new(
             Guid(0xf03af81a, 0x6d0b, 0x4902, [0xa6, 0x51, 0xc4, 0x96, 0x5e, 0x21, 0x54, 0x34]),
@@ -743,7 +779,7 @@ pub(crate) fn reflex_mode(mode: u32) -> bool {
         id_thread: 0,
     };
     // SAFETY: options of the SDK's layout, alive for the call.
-    let result = unsafe { (api.reflex_set_options)(&options) };
+    let result = unsafe { (generation.reflex_set_options)(&options) };
     said("slReflexSetOptions", result);
     result == 0
 }
@@ -751,9 +787,10 @@ pub(crate) fn reflex_mode(mode: u32) -> bool {
 /// Reflex's sleep before the simulation of frame `frame`.
 pub(crate) fn reflex_sleep(frame: u64) -> bool {
     let Some(api) = api() else { return false };
+    let Some(generation) = &api.generation else { return false };
     let Some(token) = token(api, frame) else { return false };
     // SAFETY: a token Streamline gave.
-    let result = unsafe { (api.reflex_sleep)(token) };
+    let result = unsafe { (generation.reflex_sleep)(token) };
     said("slReflexSleep", result);
     result == 0
 }
@@ -762,9 +799,10 @@ pub(crate) fn reflex_sleep(frame: u64) -> bool {
 /// frame `frame`.
 pub(crate) fn marker(kind: u32, frame: u64) -> bool {
     let Some(api) = api() else { return false };
+    let Some(generation) = &api.generation else { return false };
     let Some(token) = token(api, frame) else { return false };
     // SAFETY: a marker of the enum and a token Streamline gave.
-    let result = unsafe { (api.pcl_set_marker)(kind, token) };
+    let result = unsafe { (generation.pcl_set_marker)(kind, token) };
     said("slPCLSetMarker", result);
     result == 0
 }
@@ -917,7 +955,7 @@ pub(crate) fn stepped_down_max() -> Option<u32> {
 /// Returns `Some(active_count)` on success (possibly stepped down to what the
 /// card supports), or `None` if Streamline refused even 1 generated frame.
 pub(crate) fn dlssg(on: bool, count: u32) -> Option<u32> {
-    let api = api()?;
+    let api = api()?.generation.as_ref()?;
     let requested = count.max(1);
     let effective = if on {
         let cap = STEPPED_DOWN_MAX.load(Relaxed);
@@ -1030,7 +1068,7 @@ pub(crate) fn dlssg_vsync_supported() -> Option<bool> {
 /// presented to each of the title's since the last ask, and the most it
 /// can generate to one.
 pub(crate) fn dlssg_state() -> Option<(u32, u32, u32)> {
-    let api = api()?;
+    let api = api()?.generation.as_ref()?;
     let mut state = DlssgState {
         base: Base::new(
             Guid(0xcc8ac8e1, 0xa179, 0x44f5, [0x97, 0xfa, 0xe7, 0x41, 0x12, 0xf9, 0xbc, 0x61]),
