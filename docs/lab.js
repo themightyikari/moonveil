@@ -5,8 +5,49 @@ const focus=[[40,49],[65,54],[45,49],[50,64],[63,49],[63,49],[57,54]];
 reefs.forEach(([name])=>$('location').add(new Option(name,name)));
 let frameCallback;
 const frame=$('wipe').parentElement, twin=$('twins'), canvas=$('glowCanvas'), brush=canvas.getContext('2d');
-function drawTwins(){
- if(mode!==1||twin.readyState<2||!twin.videoWidth||twin.dataset.loop!==key($('location').value))return;
+const reels=['Moonveil','Ember','Pacific','Abyss'];
+let subject=-1;
+const reelId=()=>mode===0?'replay':key($('location').value);
+function updateTape(t){
+ const idx=Math.max(0,Math.min(959,Math.floor(t*24+0.0001)));
+ const n=Math.floor(idx/24),data=recording.tape[n];
+ $('seekFilm').value=t;
+ $('clockFilm').textContent='0:'+String(n).padStart(2,'0')+' / 0:40';
+ $('b').textContent=reels[Math.floor(n/10)];
+ $('systemFilm').textContent=data[0].toFixed(1)+'% CPU · '+data[1]+' connections';
+ for(let i=0;i<3;i++){
+  const [mb,species]=data[i+2];
+  $('track'+i).querySelector('span').textContent=mb.toLocaleString('en-US')+' MB · '+(species==='Clown'?'Clownfish':species);
+ }
+ for(const [i,b] of [...$('chapters').children].entries()) b.setAttribute('aria-pressed',String(Math.floor(n/10)===i));
+ $('finder').hidden=true;
+ if(subject<0)return;
+ let [x,y]=recording.positions[idx*3+subject];
+ if(zoom){
+  x=x*2-parseFloat(frame.style.getPropertyValue('--fx'))*9.6;
+  y=y*2-parseFloat(frame.style.getPropertyValue('--fy'))*5.4;
+ }
+ if(x<=+$('wipe').value*9.6||x>960||y<0||y>540)return;
+ const marker=$('finder');
+ marker.hidden=false;marker.style.left=x/9.6+'%';marker.style.top=y/5.4+'%';
+ marker.textContent=['Orca','Editor','Discord'][subject];
+}
+function seekFilm(t){
+ if(!twin.getAttribute('src')){twin.preload='auto';twin.src='art/motion/replay.mp4';twin.load()}
+ twin.currentTime=Number(t);updateTape(Number(t))
+}
+$('seekFilm').oninput=e=>seekFilm(e.target.value);
+for(const [i,b] of [...$('chapters').children].entries()) b.onclick=()=>seekFilm(i*10);
+for(let i=0;i<3;i++) $('track'+i).onclick=()=>{
+ subject=i===subject?-1:i;
+ for(let j=0;j<3;j++) $('track'+j).setAttribute('aria-pressed',String(j===subject));
+ stopSweep();split(subject===-1?50:0);
+};
+twin.onseeked=()=>drawTwins();
+function drawTwins(t=twin.currentTime){
+ if(mode>1||twin.dataset.loop!==reelId())return;
+ if(mode===0)updateTape(t);
+ if(twin.readyState<2||!twin.videoWidth)return;
  const w=canvas.width,h=canvas.height;
  const scale=zoom?2:1;
  const dx=zoom?parseFloat(frame.style.getPropertyValue('--fx'))/200*w:0;
@@ -16,9 +57,9 @@ function drawTwins(){
  if(x)brush.drawImage(twin,dx,dy+h,x/scale,h/scale,0,0,x,h);
  canvas.hidden=false;
 }
-function drawVideo(){
- drawTwins();
- if(!twin.paused&&mode===1){
+function drawVideo(now,metadata){
+ drawTwins(metadata?.mediaTime);
+ if(!twin.paused&&mode<2){
   if(twin.requestVideoFrameCallback)frameCallback=twin.requestVideoFrameCallback(drawVideo);
   else frameCallback=requestAnimationFrame(drawVideo);
  }
@@ -29,7 +70,7 @@ twin.onplaying=()=>{
  $('freeze').textContent='Ⅱ Freeze';drawVideo()
 };
 twin.onpause=()=>{$('freeze').textContent='▶ Play'};
-twin.onloadeddata=drawTwins;
+twin.onloadeddata=()=>drawTwins();
 function split(v){
  $('wipe').value=v;
  frame.style.setProperty('--x',$('wipe').value+'%');
@@ -46,7 +87,7 @@ function updateLab(){
  stopSweep();
  const name=$('location').value,id=key(name),ix=$('location').selectedIndex;
  const config=[
- ['motion/original','motion/vivid','PC Aquarium','Moonveil','Two tanks at 21:30. Ahmet Sahin’s original aquarium on the left, our favorite setup on the right. Follow the outline of the kelp into the glowing garden. Both are demo scenes. The fish and camera differ between editions.','1920 × 1080   /   Vivid pre · DXR · Glow 180%'],
+ ['motion/upstream','motion/studio','PC Aquarium','Moonveil','One fictional desktop, 24 programs. Ahmet Sahin’s original follows the same 40 updates on the left. On the right, Moonveil changes reefs every ten seconds. Pick a swimmer to follow it through the whole tank. Drag the divider back for a comparison.','21:30　/　24 fps · Native raster · Glow 175% · Bloom 145%'],
  ['motion/glow-'+ix+'-0','motion/glow-'+ix+'-1','Glow off',reefs[ix][2],'Press B here or in the aquarium to light the reef. In '+name+', '+['violet lips shine along the rosettes like little moons.','pearl-white rims trace the cups around the arch.','orange fans light up like embers caught in a current.','the pens answer one another with paired blue pulses.','light draws a lace fringe along each coral terrace.','small sparks slip between the fronds.','turquoise seams follow the submerged steps.'][ix]+' Watch the same swimming fish cross the divider.','22:00   /   Matched native renders · Glow off vs 180%'],
  [onePass?'motion/single':'motion/baseline','motion/double',onePass?'One pass':'Neural off','Two passes','A frozen frame from our experimental “DLSS 5” setup. Inspect the fine branches and the glassy edges of the jellies. Both sides use DLSS SR and DXR. The public installer omits this separate neural provider.','720p → 1080p   /   Two post-upscale passes · RTX 3080'],
  ['motion/baseline','motion/vivid','Neural off','Vivid pre','One experimental pass on the 720p scene before Super Resolution. Compare the suspended particles and the texture of the sand. The same camera, DXR and glow settings stay in place. This provider is separate from the public download.','720p → 1080p   /   One pre-upscale pass · RTX 3080'],
@@ -56,7 +97,12 @@ function updateLab(){
  ][mode];
  $('location').parentElement.hidden=![1,4].includes(mode);
  $('neuralFrom').hidden=mode!==2;
- $('toggleGlow').hidden=$('freeze').hidden=mode!==1;
+ $('toggleGlow').hidden=mode!==1;
+ $('freeze').hidden=mode>1;
+ $('filmPanel').hidden=mode!==0;
+ $('finder').hidden=true;
+ subject=-1;
+ for(let j=0;j<3;j++) $('track'+j).setAttribute('aria-pressed','false');
  $('freeze').textContent=twin.paused?'▶ Play':'Ⅱ Freeze';
  selected('modes',mode);
  const [x,y]=mode===4?focus[ix]:mode===1?[33,68]:[48,60];
@@ -69,11 +115,11 @@ function updateLab(){
  $('zoom').setAttribute('aria-pressed',String(zoom));
  $('a').textContent=config[2];$('b').textContent=config[3];$('context').textContent=config[4];$('recipe').textContent=config[5];
  $('lab').style.setProperty('--tone',mode===1?reefs[ix][6]:'#79fbe1');
- canvas.hidden=true;twin.hidden=mode!==1;
- if(mode!==1){twin.pause()}
- else if(twin.dataset.loop!==id){
-  twin.pause();twin.removeAttribute('src');twin.load();twin.dataset.loop=id;
-  delete twin.dataset.paused;$('freeze').textContent='Ⅱ Freeze';
+ canvas.hidden=true;twin.hidden=mode>1;
+ if(mode>1){twin.pause()}
+ else if(twin.dataset.loop!==reelId()){
+  twin.pause();twin.preload='none';twin.removeAttribute('src');twin.load();twin.dataset.loop=reelId();
+  delete twin.dataset.paused;$('freeze').textContent='▶ Play';
  }
  if(window.watchLoops)watchLoops();
  split(50)

@@ -1,8 +1,16 @@
-# Moonveil 1.0.5
+# Moonveil 1.0.6
 
 [Windows installer](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/latest)
 
 Choose Native for the standard aquarium or DX12 for ray tracing, motion interpolation and optional DLSS Super Resolution. Open **GPU → DLSS SR** in DX12 to see whether the current frame used the optional runtime. Quit the active aquarium from the tray before switching between Start menu shortcuts.
+
+## Find your aquarium in the aquarium
+
+Open **Full → Tank**. The Moonveil row below the machine’s memory bar follows just the current process by PID, even with another copy open. On Windows the sampler uses private working set when available and the process memory reading otherwise. The display calls 1,048,576 bytes one MB. Hover the orca or press **L** in a focused window to cycle labels. The orca gets priority in the largest-fish labels. Demo mode uses a fictional aquarium.
+
+Development tools, chat, media, office and other ordinary programs can grow into whale-class fish at 2,000 MB and return to their smaller forms below 1,600 MB. Browsers always use a whale-class model. Graphics, security, core programs and service hosts have their own forms. The guest setting applies separately from the resident. **Creatures → Large** controls orca visibility.
+
+[Follow the same mock workload through two aquariums](https://themightyikari.github.io/moonveil/#lab/original) · [Read CPU and GPU graphs](README.md#the-frame-under-the-frame) · [Explore every page](https://themightyikari.github.io/moonveil/#dock)
 
 ## Reef floors
 
@@ -47,7 +55,7 @@ In **Light**, turn **Garden** and **Glow** on and raise **Reef glow** to see the
 
 Open **Creatures** and choose Reef, Large, Visitors or Ambient. Click a portrait to customize it or **i** to read its guide. Each of 21 entries has an illustration rendered from the model. You can change size and palette or hide a species. Ordinary program fish use the global density by default. The count buttons request a particular number from the live population, so a species with no eligible programs cannot be summoned this way. Reset to Auto to follow global density. Size multiplies the global slider. The controls never launch or stop applications.
 
-Orcas and megalodons remain memory-triggered visitors sharing one special giant slot. Ocean visitors use relative visits per rotation and appear individually. Pick the squid under **Visitors** to watch its arms, longer feeding tentacles and mantle move. Return to automatic roaming afterward. The prehistoric option controls the plesiosaur. Lanternfish and the cleaner wrasse require deep-sea life.
+The resident orca represents Moonveil itself. One additional guest can appear alongside it. Auto favors the megalodon when the orca is home. An explicit Orca guest selection can produce two orcas. Ocean visitors use relative visits per rotation and appear individually. Pick the squid under **Visitors** to watch its arms, longer feeding tentacles and mantle move. Return to automatic roaming afterward. The prehistoric option controls the plesiosaur. Lanternfish and the cleaner wrasse require deep-sea life.
 
 ## Camera, capture and sound
 

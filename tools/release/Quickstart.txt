@@ -1,4 +1,4 @@
-MOONVEIL   /   PC Aquarium Studio 1.0.5
+MOONVEIL   /   PC Aquarium Studio 1.0.6
 https://github.com/themightyikari/moonveil
 
 Open Moonveil Native from Start to put the aquarium behind your icons.
@@ -29,4 +29,4 @@ Based on PC Aquarium by Ahmet Sahin. Original MIT notice, GPL terms,
 Rust dependency notices and DB-IP data credits are in the Notices folder.
 The combined aquarium is distributed under GPL-3.0-or-later without
 warranty. Corresponding source and installer scripts:
-https://github.com/themightyikari/moonveil/releases/tag/v1.0.5
+https://github.com/themightyikari/moonveil/releases/tag/v1.0.6

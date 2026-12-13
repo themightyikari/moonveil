@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Moonveil DLSS Setup")]
-[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyVersion("1.0.6.0")]
 
 internal sealed class DlssSetup : Form
 {
@@ -141,7 +141,7 @@ internal sealed class DlssSetup : Form
             message.Text = "Connecting to NVIDIA's release on GitHub…";
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             using (transfer = new WebClient()) {
-                transfer.Headers[HttpRequestHeader.UserAgent] = "Moonveil-DLSS-Setup/1.0.5";
+                transfer.Headers[HttpRequestHeader.UserAgent] = "Moonveil-DLSS-Setup/1.0.6";
                 transfer.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs a) {
                     progress.Value = Math.Max(0,Math.Min(100,a.ProgressPercentage));
                     message.Text = "Downloading   ·   " + a.BytesReceived / 1000000 + " MB of 276 MB";

@@ -54,6 +54,9 @@ pub struct ProcEntry {
     pub fresh: Vec<u16>,
 }
 
+/// Separate from executable stems, even when another copy is running.
+pub const RESIDENT: &str = "moonveil:resident";
+
 impl ProcEntry {
     /// Görünen ad: bilinen programlarda okunaklı ad, ötekilerde dosya adı (".exe" siz).
     pub fn title(&self) -> &str {

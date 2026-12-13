@@ -233,7 +233,7 @@ impl Demo {
             }
             let key_stem = stem(it.name);
             let svchost = key_stem == "svchost";
-            let detail = if svchost { it.service.to_string() } else { friendly(&key_stem).map(|n| n.get(lang)).unwrap_or("").to_string() };
+            let detail = if key_stem == "pc-aquarium" { "Moonveil".to_owned() } else if svchost { it.service.to_string() } else { friendly(&key_stem).map(|n| n.get(lang)).unwrap_or("").to_string() };
             cpu_total += it.cpu;
             // Sistemin kullandığı bellek, programların özel belleğinin toplamından fazladır: ortak
             // sayfalar ve önbellek de yer tutar. Örnek veride özel belleğin iki katı sayılır.
@@ -241,7 +241,7 @@ impl Demo {
             procs += it.procs;
             conns_total += conns;
             entries.push(ProcEntry {
-                key: if svchost { format!("svchost.exe#{}", it.pid) } else { key_stem.clone() },
+                key: if key_stem == "pc-aquarium" { super::RESIDENT.to_owned() } else if svchost { format!("svchost.exe#{}", it.pid) } else { key_stem.clone() },
                 name: it.name.to_string(),
                 detail,
                 category: if svchost { Category::SystemHost } else { categorize(&key_stem) },

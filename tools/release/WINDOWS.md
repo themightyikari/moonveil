@@ -1,6 +1,6 @@
 # Public Windows installer
 
-For end users, see [Install on Windows](../../START.md). This guide covers the 1.0.5 x64 build. The older private package scripts in this directory target a separate installation.
+For end users, see [Install on Windows](../../START.md). This guide covers the 1.0.6 x64 build. The older private package scripts in this directory target a separate installation.
 
 ## Build inputs
 

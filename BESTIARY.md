@@ -104,9 +104,9 @@ The testimony is fiction. The aquarium notes explain what the software actually 
 
 ### Captain Cache · Orca
 
-<table><tr><td width="38%"><a href="https://themightyikari.github.io/moonveil/#fish-12"><img src="docs/art/motion/cast-11.webp" width="304" alt="Orca in motion"></a><br><a href="docs/art/motion/cast-11.mp4">▶ Film</a>　·　Large / Marine mammal</td><td><b>Heavyweight shift A</b><br><br>The captain arrives when a single app has packed enough memory for an expedition. He promises to put everything back where he found it. This is awkward because he packed the pier.<br><br><i>He only takes the east passage. Under the west arch he once heard something enormous whisper “restore previous session?”</i></td></tr></table>
+<table><tr><td width="38%"><a href="https://themightyikari.github.io/moonveil/#fish-12"><img src="docs/art/motion/cast-11.webp" width="304" alt="Orca in motion"></a><br><a href="docs/art/motion/cast-11.mp4">▶ Film</a>　·　Large / Marine mammal</td><td><b>Resident accountant</b><br><br>Captain Cache audits every byte in Moonveil. He spent three days tracking down a suspiciously large allocation before realizing it was him. His expense report lists one pier, two icebergs and a little something for the kelp.<br><br><i>He only takes the east passage. Under the west arch he once heard something enormous whisper “restore previous session?”</i></td></tr></table>
 
-**In the aquarium**　One eligible app at 2,000 MB can claim the giant slot. Orca and megalodon share it. Orcas belong to the dolphin family. Different groups specialize in different kinds of prey.
+**In the aquarium**　The resident orca grows and shrinks with Moonveil’s own RAM. Full → Tank reports its memory and CPU share. Orcas belong to the dolphin family. Different groups specialize in different kinds of prey.
 
 **Art and motion**　A tall dorsal blade, white eye patch and clean countershading make the silhouette work from across a room. The broad flukes move vertically, in contrast with the shark’s lateral tail.
 
@@ -114,9 +114,9 @@ The testimony is fiction. The aquarium notes explain what the software actually 
 
 ### Megabyte · Megalodon
 
-<table><tr><td width="38%"><a href="https://themightyikari.github.io/moonveil/#fish-13"><img src="docs/art/motion/cast-12.webp" width="304" alt="Megalodon in motion"></a><br><a href="docs/art/motion/cast-12.mp4">▶ Film</a>　·　Large / Extinct shark</td><td><b>Heavyweight shift B</b><br><br>Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. She shares the channel with Captain Cache on alternate shifts. Management only budgeted for one enormous chair.<br><br><i>Meg remembers the ship before it sank. She carried its last message under her tongue until the paper dissolved. She still knows the words.</i></td></tr></table>
+<table><tr><td width="38%"><a href="https://themightyikari.github.io/moonveil/#fish-13"><img src="docs/art/motion/cast-12.webp" width="304" alt="Megalodon in motion"></a><br><a href="docs/art/motion/cast-12.mp4">▶ Film</a>　·　Large / Extinct shark</td><td><b>Visiting memory inspector</b><br><br>Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. Captain Cache hired her to investigate memory leaks. So far she’s bitten through two cables and a very nervous spreadsheet.<br><br><i>Meg remembers the ship before it sank. She carried its last message under her tongue until the paper dissolved. She still knows the words.</i></td></tr></table>
 
-**In the aquarium**　Shares the orca’s RAM gate and single giant slot. Prehistory mode is independent. Large fossil teeth and bite marks on whale bones offer clues to this shark’s diet.
+**In the aquarium**　One qualifying app at 2,000 MB can take the guest slot alongside the resident orca. Prehistory mode is independent. Large fossil teeth and bite marks on whale bones offer clues to this shark’s diet.
 
 **Art and motion**　The reconstruction puts mass around the shoulder and sets the jaw under the snout. The rebuilt mouth follows the lower face to avoid a permanent grin. Exact soft tissue and color are artistic choices.
 

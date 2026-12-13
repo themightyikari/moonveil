@@ -851,7 +851,7 @@ impl Dock {
             let hover = mouse.is_some_and(|at| inside(hit, at));
             if hot || hover {
                 hint = Some(if i == GIANTS {
-                    "Zero restores regular humpbacks."
+                    "Zero restores guest humpbacks."
                 } else if i >= RT_SHADOW {
                     [
                         "Trace light past fish and reef edges.",
@@ -1042,7 +1042,7 @@ impl Dock {
             };
             self.button(p, [l, y + 333. * s, width, 25. * s], s, &text, 113, false, mouse);
             lines[1] = String::new();
-            lines[2] = hint.unwrap_or("Large apps qualify at 2,000 MB.").into();
+            lines[2] = hint.unwrap_or("Guests grow at 2,000 MB · shrink <1,600.").into();
         }
         if self.tab==2 { self.draw_glows(p,r,s,mouse); } else {
         for (i, line) in lines.iter().enumerate() {

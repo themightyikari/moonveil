@@ -91,7 +91,7 @@ const species=[
   "Orca",
   "Marine mammal",
   "Orcas belong to the dolphin family. Different groups specialize in different kinds of prey.",
-  "One eligible app at 2,000 MB can claim the giant slot. Orca and megalodon share it.",
+  "The resident orca grows and shrinks with Moonveil’s own RAM. Full → Tank reports its memory and CPU share.",
   "A tall dorsal blade, white eye patch and clean countershading make the silhouette work from across a room. The broad flukes move vertically, in contrast with the shark’s lateral tail.",
   "Large"
  ],
@@ -99,7 +99,7 @@ const species=[
   "Megalodon",
   "Extinct shark",
   "Large fossil teeth and bite marks on whale bones offer clues to this shark’s diet.",
-  "Shares the orca’s RAM gate and single giant slot. Prehistory mode is independent.",
+  "One qualifying app at 2,000 MB can take the guest slot alongside the resident orca. Prehistory mode is independent.",
   "The reconstruction puts mass around the shoulder and sets the jaw under the snout. The rebuilt mouth follows the lower face to avoid a permanent grin. Exact soft tissue and color are artistic choices.",
   "Large"
  ],
@@ -237,14 +237,14 @@ const voices=[
  ],
  [
   "Captain Cache",
-  "Heavyweight shift A",
-  "The captain arrives when a single app has packed enough memory for an expedition. He promises to put everything back where he found it. This is awkward because he packed the pier.",
+  "Resident accountant",
+  "Captain Cache audits every byte in Moonveil. He spent three days tracking down a suspiciously large allocation before realizing it was him. His expense report lists one pier, two icebergs and a little something for the kelp.",
   "He only takes the east passage. Under the west arch he once heard something enormous whisper “restore previous session?”"
  ],
  [
   "Megabyte",
-  "Heavyweight shift B",
-  "Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. She shares the channel with Captain Cache on alternate shifts. Management only budgeted for one enormous chair.",
+  "Visiting memory inspector",
+  "Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. Captain Cache hired her to investigate memory leaks. So far she’s bitten through two cables and a very nervous spreadsheet.",
   "Meg remembers the ship before it sank. She carried its last message under her tongue until the paper dissolved. She still knows the words."
  ],
  [

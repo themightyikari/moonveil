@@ -1,5 +1,5 @@
 #define Project "https://github.com/themightyikari/moonveil"
-#define Version "1.0.5"
+#define Version "1.0.6"
 
 [Setup]
 AppId={{4B6DD4FF-8333-4DE5-82B7-14C3197EAF89}

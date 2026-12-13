@@ -1,5 +1,5 @@
 <p align="center"><a href="https://themightyikari.github.io/moonveil/"><img src="docs/art/motion/banner.webp" width="100%" alt="Moonveil · PC Aquarium Studio. An orca passes above a violet reef."></a></p>
-<p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.5 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
+<p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.6 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
 <p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
 
 # Moonveil
@@ -10,12 +10,13 @@ Open a browser and look for a whale. Start a build and watch the bonito accelera
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/swim.webp" width="100%" alt="Loop of the orca model swimming above the reef. Open the cinema for the trailer."></a><br><b>▶ <a href="https://themightyikari.github.io/moonveil/#cinema">Watch the 28-second trailer</a></b>　·　<a href="docs/films/trailer.mp4">MP4</a>　·　<a href="docs/art/giants.webp">Still frame</a></p>
 
-<p align="center"><a href="#read-the-water">The simulation</a>　·　<a href="#seven-ways-down">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
+<p align="center"><a href="https://themightyikari.github.io/moonveil/#perf">CPU + GPU lab</a>　·　<a href="https://themightyikari.github.io/moonveil/#dock">Interactive dock</a>　·　<a href="#read-the-water">The simulation</a>　·　<a href="#seven-ways-down">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
 
 ## Read the water
 
 | What you see | What drives it | What to try |
 |---|---|---|
+| Captain Cache, the resident orca | Moonveil’s own RAM, isolated by process ID | **Full → Tank** shows the exact MB reading and CPU share. |
 | A fish grows | Memory use, species and scale controls | Hover over the fish to identify its program. |
 | A tail beats harder | CPU activity and the species’ stroke rhythm | Watch a developer tool during a build. |
 | A flag rises in a bubble | Network connections and a local IP range lookup | Compare the bubbles with the fish’s connection list. |
@@ -32,9 +33,66 @@ Click a fish to offer a flake. The jaw opens on approach and the fish turns back
 
 **[Drag the divider in the render lab](https://themightyikari.github.io/moonveil/#lab/original)** · [Two passes](https://themightyikari.github.io/moonveil/#lab/two-pass) · [Vivid pre](https://themightyikari.github.io/moonveil/#lab/vivid) · [Ray tracing](https://themightyikari.github.io/moonveil/#lab/rays) · [Render scale](https://themightyikari.github.io/moonveil/#lab/scale)
 
-At 21:30, Ahmet’s aquarium goes deep blue. At the same hour in Moonveil, a pink jellyfish hangs over a bank of violet lights. Slide from one edition to the other, zoom into the polyps or let the divider sweep across the frame.
+**40 seconds. Two renderers. The same 24 fictional programs.** We fed both builds an identical sequence of memory, CPU and connection readings. On the left is [Ahmet’s original](https://github.com/ahmtsahin/pc-aquarium/tree/d2e0908d538d6994d29203015434783214c0d679). The right dives from Moonveil to Ember, Pacific and Abyss at ten-second intervals. One video clock keeps all 960 frame pairs together. [Workload CSV](docs/workload.csv) · [Render method and verification](tools/showcase/README.md)
+
+| Time | Follow the editor | Watch Discord |
+|---|---|---|
+| 0:00 · Moonveil | A 40 MB bonito settles in | A 65 MB clownfish |
+| 0:12 · Ember | At 2,100 MB, Megabyte takes over | Still a clownfish |
+| 0:21 · Pacific | Holding the guest slot | At 2,200 MB, a humpback |
+| 0:28 · Pacific | The editor drops to 1,480 MB and sheds its teeth | Discord takes the vacated megalodon slot |
+| 0:32 · Abyss | The bonito keeps shrinking | Back to clownfish size as memory drains away |
+
+**Pick Aquarium, Editor or Discord in the lab** to follow a swimmer. At home, Captain Cache follows the memory of the running aquarium, even if you rename the executable. In this replay he carries the fictional Aquarium readings.
+
+Eligible apps evolve at **2,000 MB** and revert below **1,600 MB**. The gap keeps a busy app from flipping back and forth. The fish keeps its position and identity as its body eases toward the new length. Even a program that started in a sardine school can grow up. Browsers are born whales. Security software keeps its fins.
 
 The **DLSS 5 · Two passes** study uses a frozen demo scene from our experimental build. Compare two post-upscale passes with one pass or the effect switched off. The public Windows download offers optional DLSS Super Resolution. The experimental provider stays separate.
+
+## The frame under the frame
+
+[![Moonveil’s recorded CPU and GPU timings, base and output cadence, and rolling lows](docs/art/dock/trace.webp)](https://themightyikari.github.io/moonveil/#perf)
+
+**[Scrub the timing capture](https://themightyikari.github.io/moonveil/#perf)** · [Inspect every recorded reading](docs/timings.csv) · [See the older seven-reef study](#inside-the-renderer)
+
+Try **Jump to GPU peak**. At base frame 519 the GPU took **12.43 ms** while the CPU reading was **1.18 ms**. Set the lab to a 60 FPS base and a 70% GPU budget. That frame crosses the 11.67 ms line. Swap to a 30 FPS base and the same reading fits inside 23.33 ms. This is what the budget controls in the wallpaper.
+
+| Where to look | What the instrument tells you |
+|---|---|
+| **Tank → CPU and Memory** | Machine-wide demand. Look below the bars for Moonveil’s own CPU percentage and RAM. Hover a fish for its program’s share. |
+| **Perf → CPU** | The cyan history tracks Moonveil’s CPU work per frame in milliseconds. Your compiler can be very busy while this line stays flat. |
+| **Perf → GPU** | The amber history measures Moonveil’s graphics queue. Watch it change as you increase ray samples. CPU and GPU work can overlap. |
+| **GPU → Pacing** | Real scene cadence, requested and applied interpolation, base 1% and 0.1% lows. |
+| **Perf → Lows** | Output cadence including generated images. At least 100 samples are needed for 1% and 1,000 for 0.1%. |
+
+The last dock sample in this **1.0.6** recording read **30.00 base → 60.00 output**, **57.79 FPS** at 1% and **53.83 FPS** at 0.1%. This was one RTX 3080 running the DX12 wallpaper with a demo population, 960 × 540 → 1920 × 1080 raster scaling, DXR ×2 and Dynamic FG. It’s separate from the fictional comparison film. Your reef, resolution and other programs affect the result.
+
+### Tune the tank in three passes
+
+1. **Start in Full → GPU → Pacing.** Turn on Dynamic FG in the DX12 wallpaper. Check the applied rate and give the lows time to fill. A 30 FPS base can feed 60 FPS output with one intermediate image between fresh scenes.
+2. **Open Perf.** Full detail starts at 100%. Balanced enables both adaptive switches and sets a 70% GPU target. Eco starts at 45% and limits the base to 20. Increase or decrease the budget in five-point steps. This percentage describes the time available for one base frame.
+3. **Try Auto calibrate.** It collects 60 valid GPU measurements. Under sustained pressure the controller can reduce ray samples, trim resolution, then lower the base cap. With room to spare it recovers in reverse order. The effective settings and your saved preset remain separate.
+
+## Take the dock for a spin
+
+[![All twelve pages of the Moonveil floating dock in demo mode](docs/art/motion/screens.webp)](https://themightyikari.github.io/moonveil/#dock)
+
+**[Explore all 12 views with the interactive manual](https://themightyikari.github.io/moonveil/#dock)** · [Desktop controls and shortcuts](MOONVEIL.md)
+
+| Open a real panel | First experiment |
+|---|---|
+| [Tank](docs/art/dock/00.webp) | Check the orca row, compare fish with processes and hover a flag. |
+| [Fish](docs/art/dock/01.webp) | Change scale, density, speed, jelly size, flags, alerts and the visiting giant. |
+| [Light](docs/art/dock/02.webp) | Start at dusk, turn on Garden and Glow, then tune exposure, bloom, shafts, haze, sharpness and rhythm. |
+| [GPU · Display](docs/art/dock/03.webp) | Compare 720p into 1440p against matching the window. |
+| [GPU · DLSS SR](docs/art/dock/04.webp) | Check runtime availability and the active reconstruction path. |
+| [GPU · Pacing](docs/art/dock/05.webp) | Watch the base lows while you change the frame cap. |
+| [GPU · Rays](docs/art/dock/06.webp) | Compare shadows, occlusion, reflections, roughness and samples per effect. |
+| [Perf](docs/art/dock/07.webp) | Calibrate under the heaviest light you plan to use. |
+| [Ocean +](docs/art/dock/08.webp) | Put a wreck on the horizon and invite a giant squid. |
+| [Creatures](docs/art/dock/09.webp) | Open a portrait to change size, palette or visibility. |
+| [Camera](docs/art/dock/10.webp) | Set an arc, frame the shot with thirds and save a clean PNG. |
+| [Scenes](docs/art/dock/11.webp) | Try an animated habitat preview and save a favorite with sound. |
 
 ## Light the reef
 
@@ -97,13 +155,13 @@ The stories are fiction. The species notes in the field guide explain the actual
 <table>
 <tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-10"><img src="docs/art/motion/cast-9.webp" width="304" alt="Humpback whale in motion"></a><br><b>Humpback whale</b> · <a href="docs/art/motion/cast-9.mp4">▶ Film</a></td><td><b>Tabitha</b>　<i>Browsers and big apps</i><br><br>Tabitha carries an entire library in her mouth and remembers exactly which page you were reading in 2019. Somewhere inside her, a tiny advertisement is playing music. Even Inspector Finn cannot find it.<br><br><i>Her oldest tab contains the deck plan of a ship that went down in Ruins. There is a bell marked READ on the stern.</i></td></tr>
 <tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-11"><img src="docs/art/motion/cast-10.webp" width="304" alt="Manta ray in motion"></a><br><b>Manta ray</b> · <a href="docs/art/motion/cast-10.mp4">▶ Film</a></td><td><b>Vera Canvas</b>　<i>Graphics programs</i><br><br>Vera paints the sunset in layers. There are 412 of them, all called “final”, and she can tell them apart by smell. Please stop asking her to flatten the ocean.<br><br><i>She traced the copper wire on a transparent layer. From above, the seven reefs form the outline of an envelope.</i></td></tr>
-<tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-12"><img src="docs/art/motion/cast-11.webp" width="304" alt="Orca in motion"></a><br><b>Orca</b> · <a href="docs/art/motion/cast-11.mp4">▶ Film</a></td><td><b>Captain Cache</b>　<i>Heavyweight shift A</i><br><br>The captain arrives when a single app has packed enough memory for an expedition. He promises to put everything back where he found it. This is awkward because he packed the pier.<br><br><i>He only takes the east passage. Under the west arch he once heard something enormous whisper “restore previous session?”</i></td></tr>
+<tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-12"><img src="docs/art/motion/cast-11.webp" width="304" alt="Orca in motion"></a><br><b>Orca</b> · <a href="docs/art/motion/cast-11.mp4">▶ Film</a></td><td><b>Captain Cache</b>　<i>Resident accountant</i><br><br>Captain Cache audits every byte in Moonveil. He spent three days tracking down a suspiciously large allocation before realizing it was him. His expense report lists one pier, two icebergs and a little something for the kelp.<br><br><i>He only takes the east passage. Under the west arch he once heard something enormous whisper “restore previous session?”</i></td></tr>
 </table>
 
 ### 05　Special delivery
 
 <table>
-<tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-13"><img src="docs/art/motion/cast-12.webp" width="304" alt="Megalodon in motion"></a><br><b>Megalodon</b> · <a href="docs/art/motion/cast-12.mp4">▶ Film</a></td><td><b>Megabyte</b>　<i>Heavyweight shift B</i><br><br>Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. She shares the channel with Captain Cache on alternate shifts. Management only budgeted for one enormous chair.<br><br><i>Meg remembers the ship before it sank. She carried its last message under her tongue until the paper dissolved. She still knows the words.</i></td></tr>
+<tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-13"><img src="docs/art/motion/cast-12.webp" width="304" alt="Megalodon in motion"></a><br><b>Megalodon</b> · <a href="docs/art/motion/cast-12.mp4">▶ Film</a></td><td><b>Megabyte</b>　<i>Visiting memory inspector</i><br><br>Meg has been extinct for several million years and is still waiting for a progress bar to reach 100%. Captain Cache hired her to investigate memory leaks. So far she’s bitten through two cables and a very nervous spreadsheet.<br><br><i>Meg remembers the ship before it sank. She carried its last message under her tongue until the paper dissolved. She still knows the words.</i></td></tr>
 <tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-14"><img src="docs/art/motion/cast-13.webp" width="304" alt="Sea turtle in motion"></a><br><b>Sea turtle</b> · <a href="docs/art/motion/cast-13.mp4">▶ Film</a></td><td><b>Postmaster Moss</b>　<i>Visiting courier</i><br><br>Moss delivers the post on a strict schedule of eventually. There is a tiny forwarding address on his shell for a lighthouse that closed three centuries ago.<br><br><i>Moss found the envelope Vera drew in a bag of undelivered birthday cards. It was addressed to Everyone Who Is Still Awake.</i></td></tr>
 <tr><td width="35%"><a href="https://themightyikari.github.io/moonveil/#fish-15"><img src="docs/art/motion/cast-14.webp" width="304" alt="Giant squid in motion"></a><br><b>Giant squid</b> · <a href="docs/art/motion/cast-14.mp4">▶ Film</a></td><td><b>Inky</b>　<i>Visiting switchboard operator</i><br><br>Inky has eight arms for local calls and two very long ones for long distance. He put the moon on hold in April. On clear nights you can hear it listening to the little jazz tune.<br><br><i>Inky admits the copper wire ends at his switchboard. He patched the bell through to all seven lines so nobody would miss the call.</i></td></tr>
 </table>

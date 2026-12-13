@@ -361,7 +361,7 @@ impl Sampler {
                 continue;
             }
             proc_count += 1;
-            let key = stem(&name);
+            let key = if pid == std::process::id() { super::RESIDENT.to_owned() } else { stem(&name) };
             let mem = private.get(&pid).copied().unwrap_or_else(|| p.memory());
             let cpu = p.cpu_usage() / self.cores;
             if key == "svchost" {
@@ -400,7 +400,7 @@ impl Sampler {
             .into_iter()
             .map(|(key, g)| {
                 let (conns, countries, fresh) = net_of(&g.pids);
-                let detail = friendly(&key).map(|n| n.get(lang)).unwrap_or("").to_string();
+                let detail = if key == super::RESIDENT { "Moonveil" } else { friendly(&key).map(|n| n.get(lang)).unwrap_or("") }.to_owned();
                 ProcEntry { category: categorize(&key), key, name: g.name, detail, school: false, mem_mb: g.mem as f32 / 1048576.0, cpu: g.cpu, procs: g.procs, pid: g.top_pid, conns, countries, fresh }
             })
             .collect();
@@ -424,7 +424,7 @@ impl Sampler {
         let mut keep: Vec<ProcEntry> = Vec::with_capacity(MAX_SOLO);
         for mut e in solo {
             let big = keep.len() < MAX_SOLO && (e.mem_mb >= SOLO_MIN_MB || e.conns > 0 || e.category != Category::Other);
-            if big || self.promoted.contains(&e.key) {
+            if big || e.key == super::RESIDENT || e.mem_mb >= crate::sim::WHALE_BACK_MB || self.promoted.contains(&e.key) {
                 keep.push(e);
             } else {
                 e.school = true;
@@ -479,6 +479,15 @@ pub fn spawn(tx: Sender<Snapshot>, stop: Arc<AtomicBool>, paused: Arc<AtomicBool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sampler_tracks_only_its_own_pid_as_resident() {
+        let snap = Sampler::new().sample();
+        let mut own = snap.entries.iter().filter(|e| e.key == crate::sys::RESIDENT);
+        let e = own.next().unwrap();
+        assert_eq!((e.pid, e.procs), (std::process::id(), 1));
+        assert!(own.next().is_none() && !e.school && e.mem_mb > 0.);
+    }
 
     #[test]
     fn well_known_programs_get_their_family() {

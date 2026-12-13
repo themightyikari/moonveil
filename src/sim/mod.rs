@@ -247,6 +247,22 @@ fn target_len(sp: &Species, mem_mb: f32) -> f32 {
     sp.beh.base_len * k
 }
 
+// The usual 50 MB curve would saturate long before a visiting giant arrives.
+// Keep the big silhouettes sensitive to changes even at several gigabytes.
+fn process_length(sp: &Species, e: &ProcEntry) -> f32 {
+    let mb = e.mem_mb.max(0.);
+    let scale = if e.key == crate::sys::RESIDENT {
+        0.42 + 0.73 * mb / (mb + 480.)
+    } else if sp.id.giant() {
+        0.64 + 0.56 * mb / (mb + 2800.)
+    } else if sp.id == SpeciesId::Whale {
+        0.70 + 2.2 * mb / (mb + 560.)
+    } else {
+        return target_len(sp, mb);
+    };
+    sp.beh.base_len * scale
+}
+
 fn activity_for(cpu: f32) -> f32 {
     1.0 - (-cpu.max(0.0) / 8.0).exp()
 }
@@ -407,14 +423,14 @@ impl World {
         Vec3::new(0.0, 1.0, -2.0)
     }
 
-    /// One process can wear a special whale-class model. Preserve its identity
+    /// In addition to the resident, one guest can wear a special whale-class model. Preserve its identity
     /// across snapshots, even when RAM rankings swap. Other whales keep their
     /// regular models. A departing giant must finish swimming out first.
     fn giant_assignment(&mut self, entries:&[ProcEntry])->Option<(usize,SpeciesId)> {
         if self.giant_kind==3 || self.giant_scale<=0. {return None}
-        let eligible=|e:&ProcEntry| !e.school && species_for(e.category,&e.name,WHALE_MB)==SpeciesId::Whale;
+        let eligible=|e:&ProcEntry| e.key != crate::sys::RESIDENT && !e.school && species_for(e.category,&e.name,WHALE_MB)==SpeciesId::Whale;
         let mut owner=None;
-        if let Some(f)=self.fish.iter().find(|f|f.species.giant()) {
+        if let Some(f)=self.fish.iter().find(|f|f.info.key != crate::sys::RESIDENT && f.species.giant()) {
             if f.state==State::Leaving{return None}
             if let Some(i)=entries.iter().position(|e|e.key==f.info.key && eligible(e) && e.mem_mb>=WHALE_BACK_MB) {
                 owner=Some((i,f.species));
@@ -423,7 +439,7 @@ impl World {
         let (index,auto)=if let Some(existing)=owner{existing}else{
             let (index,_)=entries.iter().enumerate().filter(|(_,e)|eligible(e) && e.mem_mb>=WHALE_MB)
                 .max_by(|(_,a),(_,b)|a.mem_mb.total_cmp(&b.mem_mb).then_with(||b.key.cmp(&a.key)))?;
-            (index,self.next_giant)
+            (index, if entries.iter().any(|e| e.key == crate::sys::RESIDENT) { SpeciesId::Megalodon } else { self.next_giant })
         };
         let chosen=match self.giant_kind {1=>SpeciesId::Orca,2=>SpeciesId::Megalodon,_=>auto};
         self.next_giant=if chosen==SpeciesId::Orca{SpeciesId::Megalodon}else{SpeciesId::Orca};
@@ -435,8 +451,8 @@ impl World {
         let sid = special.unwrap_or_else(||if info.school { SpeciesId::Sardine } else { species_for(info.category, &info.name, info.mem_mb) });
         let si = sid.index();
         let seed = (hash_str(&info.key) & 0xffff_ffff) as u32;
-        let tlen = target_len(&self.species[si], info.mem_mb);
-        let initial=if sid.giant(){tlen*self.giant_scale}else{tlen};
+        let tlen = process_length(&self.species[si], &info);
+        let initial=if sid.giant() && info.key != crate::sys::RESIDENT {tlen*self.giant_scale}else{tlen};
         let home = [hash2(seed as i32, 1, 11) * 2.0 - 1.0, hash2(seed as i32, 2, 11), hash2(seed as i32, 3, 11)];
         let goal = if info.school { self.school_goal + self.rng.in_sphere() * 2.5 } else { self.pick_goal(si, tlen, None, Some((home,1.))) };
         let (pos, fwd, state) = if entering {
@@ -519,22 +535,24 @@ impl World {
         let mut changed: Vec<(Vec3, f32)> = Vec::new();
         let giant=self.giant_assignment(&snap.entries);
         for (index,e) in snap.entries.iter().enumerate() {
-            let special=giant.filter(|(slot,_)|*slot==index).map(|(_,species)|species);
+            let special = if e.key == crate::sys::RESIDENT {
+                Some(SpeciesId::Orca)
+            } else {
+                giant.filter(|(slot,_)| *slot == index).map(|(_,species)| species)
+            };
             match self.by_key.get(&e.key).copied() {
                 Some(id) => {
                     if let Some(f) = self.fish.iter_mut().find(|f| f.id == id) {
-                        // Tür yalnızca doğarken seçilseydi, küçükken açılıp sonradan büyüyen program
-                        // hiç balina olamazdı. Sürü üyeleri sardalya kalır.
-                        let now = special.unwrap_or_else(||if f.school { f.species } else { species_now(f.species, e.category, &e.name, e.mem_mb) });
+                        // School membership belongs to this sample, not to the birth of the fish.
+                        f.school = e.school;
+                        let now = special.unwrap_or_else(|| if e.school { SpeciesId::Sardine }
+                            else { species_now(f.species, e.category, &e.name, e.mem_mb) });
                         if now != f.species {
                             f.species = now;
                             f.bite = None;
                             f.visit = Visit::Cruise;
                             f.contact = 0.;
-                            let beh = &self.species[now.index()].beh;
-                            // Model değişir ama boy sıçramaz: yeni tür eski boydan başlar, hedefine
-                            // doğru büyür ya da küçülür. Yalnızca yeni türün sınırlarına çekilir.
-                            f.len = f.len.clamp(beh.base_len * beh.min_scale, beh.base_len * beh.max_scale);
+                            // Carry the current length across the change in either direction.
                             // Yeni türün gezdiği derinliğe gitsin diye hedefi hemen yenilenir.
                             f.goal_timer = 0.0;
                             f.glow = 3.5;
@@ -542,7 +560,7 @@ impl World {
                             self.evolved.push((e.key.clone(), now));
                         }
                         let sp = &self.species[f.species.index()];
-                        f.target_len = target_len(sp, e.mem_mb);
+                        f.target_len = process_length(sp, e);
                         f.activity = lerp(f.activity, activity_for(e.cpu), 0.6);
                         for c in &e.fresh {
                             if f.pending_flags.len() < 4 {
@@ -848,10 +866,11 @@ impl World {
             }
             f.burst = (f.burst - dt).max(0.0);
             f.glow = (f.glow - dt).max(0.0);
-            if f.species.giant(){
+            if f.species.giant() && f.info.key != crate::sys::RESIDENT {
                 f.len=lerp(f.len,f.target_len*self.giant_scale.max(0.05),damp(2.8,dt));
             }else{
-                f.len = lerp(f.len, f.target_len, damp(0.6, dt));
+                let rate = if f.len > 1.1 * f.target_len { 2.4 } else { 0.85 };
+                f.len = lerp(f.len, f.target_len, damp(rate, dt));
             }
 
             // Dönüş hızı boyla ters orantılıdır: küçük balık kıvrak, balina ağırdır.
@@ -1716,13 +1735,46 @@ mod tests {
         assert!(world.evolved.is_empty());
 
         // Yeterince küçülünce eski türüne döner ve o türün boyuna iner.
+        let previous = fish(&world, "derleyici").1;
         world.apply_snapshot(snap(1500.0));
+        assert_eq!(fish(&world, "derleyici").1, previous);
+        swim(&mut world, 240);
         let (species, len) = fish(&world, "derleyici");
         assert_eq!(species, SpeciesId::Bonito);
         let bonito = super::species(SpeciesId::Bonito).beh;
         assert!(len <= bonito.base_len * bonito.max_scale + 1e-3, "palamut balina boyunda kaldı: {len}");
         assert_eq!(world.evolved, vec![("derleyici".to_string(), SpeciesId::Bonito)]);
         assert_eq!(fish(&world, "tarayici").0, SpeciesId::Whale);
+    }
+
+    #[test]
+    fn resident_and_former_school_member_change_independently() {
+        let mut w = World::new(5, 1.78, Vec::new(), Vec3::ZERO);
+        let sample = |ram, guest, school| {
+            let own = entry(crate::sys::RESIDENT, Category::Other, ram, 0.);
+            let mut app = entry("chat", Category::Chat, guest, 1.);
+            app.school = school;
+            snapshot(vec![own, app])
+        };
+        w.apply_snapshot(sample(90., 8., true));
+        let id = w.fish[1].id;
+        let small = w.fish[0].target_len;
+        assert_eq!(w.fish[1].species, SpeciesId::Sardine);
+        w.apply_snapshot(sample(900., 2000., false));
+        assert_eq!(w.fish[0].species, SpeciesId::Orca);
+        assert!(w.fish[0].target_len > small);
+        assert_eq!(w.fish[1].species, SpeciesId::Megalodon);
+        w.apply_snapshot(sample(90., 1600., false));
+        assert_eq!(w.fish[0].target_len, small);
+        assert_eq!(w.fish[1].species, SpeciesId::Megalodon);
+        w.apply_snapshot(sample(60., 1599., false));
+        assert_eq!(w.fish[1].species, SpeciesId::Clown);
+        assert_eq!(w.fish[1].id, id);
+        w.giant_kind = 3;
+        w.giant_scale = 0.;
+        w.apply_snapshot(sample(2500., 4000., false));
+        assert_eq!(w.fish[0].species, SpeciesId::Orca);
+        assert_eq!(w.fish[1].species, SpeciesId::Whale);
     }
 
     #[test]

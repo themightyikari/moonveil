@@ -317,7 +317,8 @@ impl Hud {
         }
         let connected = |f: &Fish| country.map(|c| f.info.countries.iter().any(|x| x.0 == c)).unwrap_or(false);
         let mut list: Vec<&Fish> = v.world.fish.iter().filter(|f| f.visible(v.world.density) && f.state != State::Leaving && if country.is_some() { connected(f) } else { !f.school }).collect();
-        list.sort_by(|a, b| b.len.total_cmp(&a.len));
+        list.sort_by(|a, b| (b.info.key == crate::sys::RESIDENT)
+            .cmp(&(a.info.key == crate::sys::RESIDENT)).then_with(|| b.len.total_cmp(&a.len)));
         let n = if self.labels == Labels::Big && country.is_none() { 12 } else { list.len() };
         let px = 12.5 * v.scale;
         let line = p.line_height(px);
@@ -332,7 +333,12 @@ impl Hud {
             if sp.x < 20.0 || sp.x > v.w - 20.0 || sp.y < 10.0 || sp.y > v.h - 24.0 {
                 continue;
             }
-            let text = Self::title_of(f);
+            let own;
+            let text = if f.info.key == crate::sys::RESIDENT {
+                let name = if v.demo { "Moonveil (demo)" } else { "Moonveil" };
+                own = format!("{name}  ·  {:.0} MB", f.info.mem_mb);
+                own.as_str()
+            } else { Self::title_of(f) };
             let tw = p.measure(px, false, text);
             let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
             let clear = |y: f32, placed: &[[f32; 4]]| placed.iter().all(|r| x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]);
@@ -543,7 +549,9 @@ impl Hud {
         let small = 12.5 * s;
         let row = p.line_height(small);
         let flag_h = if totals.is_empty() { 0.0 } else { 22.0 * s + 10.0 * s };
-        let stats_h = pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
+        let resident = snap.entries.iter().find(|e| e.key == crate::sys::RESIDENT);
+        let resident_h = if resident.is_some() { 29. * s } else { 0. };
+        let stats_h = resident_h + pad + row + 9.0 * s + (row + 10.0 * s) * 2.0 + 6.0 * s + row + flag_h + pad - 2.0 * s;
         let compact = (v.area[3] - v.area[1]) / s < 425.0;
         let guide_h = if v.wallpaper { 83.0 } else if compact { 61.0 } else { 158.0 };
         let ph = stats_h + guide_h*s + 36.*s;
@@ -585,6 +593,12 @@ impl Hud {
         bar(p, x + pad, cy + row + 1.0 * s, inner, 4.0 * s, ram, load_color(ram));
         cy += row + 10.0 * s + 6.0 * s;
 
+        if let Some(own) = resident {
+            // Available even when floating fish labels are disabled in wallpaper mode.
+            let label = format!("Moonveil · Orca   {:.0} MB   {:.1}% CPU", own.mem_mb, own.cpu);
+            p.text(x + pad, cy, 11.5 * s, true, rgba(ACCENT, 0.98), &label);
+            cy += resident_h;
+        }
         let stats = self.stats_line(v);
         p.text(x + pad, cy, 11.5 * s, false, rgba(DIM, 0.95), &stats);
         cy += row + 8.0 * s;
