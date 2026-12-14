@@ -6,7 +6,7 @@
 
 ## Moonveil Cove · Seven connected reefs
 
-The [interactive preview](https://themightyikari.github.io/moonveil/cove/) and [diver’s guide](COVE.md) use recordings and stills from the 3D development build of this fork. The opening reel cuts together the seven reefs. The [long swim](https://themightyikari.github.io/moonveil/cove/#tour) follows one continuous camera path. The clock measures aquarium time. The images and films use simulated PC activity. The frame-time plots come from two separate runs on one Windows PC. The [test record](docs/cove/measurements.txt) lists settings, frame counts, fish observations and limitations.
+The [interactive guide](https://themightyikari.github.io/moonveil/cove/) and [diver’s guide](COVE.md) use recordings and stills from the 3D development build of this fork. The opening reel cuts together the seven reefs. The [long swim](https://themightyikari.github.io/moonveil/cove/#tour) follows one continuous camera path. The clock measures aquarium time. The images and films use simulated PC activity. The frame-time plots come from two separate runs on one Windows PC. The [test record](docs/cove/measurements.txt) lists settings, frame counts, fish observations and limitations.
 
 The head of David in Ruins uses the [Statens Museum for Kunst scan of cast KAS2232](https://open.smk.dk/en/artwork/image/KAS2232) from the Royal Cast Collection. The 1890 plaster cast is after Michelangelo Buonarroti. [The scan](https://commons.wikimedia.org/wiki/File:Michelangelo_Buonarroti,_Hoved_fra_statuen_af_David,_,_KAS2232,_Statens_Museum_for_Kunst,_3D_model.stl) is dedicated to the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Moonveil converts it to a mesh, reconstructs normals and adds a weathered marble material. The drowned setting is fictional.
 
@@ -18,7 +18,9 @@ In-game guide references include the [Monterey Bay Aquarium](https://www.montere
 
 ## Windows distribution
 
-The combined Moonveil executable and optional setup helper are distributed under [GPL-3.0-or-later](LICENSE-streamline.txt). The [release](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) includes corresponding source. The installer uses [Inno Setup](https://jrsoftware.org/). The helper includes license text from [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) for review. NVIDIA runtime binaries are downloaded separately under NVIDIA’s own terms.
+The [Cove 1.1.0 release](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0) includes the complete [Cove source](cove/), the [installer scripts](tools/cove/), the shared [optional setup helper](tools/release/DlssSetup.cs), the corresponding license texts and checksums. The older Studio edition retains its own release and installer.
+
+The combined Moonveil executable and optional setup helper are distributed under [GPL-3.0-or-later](LICENSE-streamline.txt). The [Studio 1.0.6 release](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) includes corresponding source. The installer uses [Inno Setup](https://jrsoftware.org/). The helper includes license text from [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) for review. NVIDIA runtime binaries are downloaded separately under NVIDIA’s own terms.
 
 ## Source and components
 

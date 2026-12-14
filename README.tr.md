@@ -31,7 +31,11 @@ Yeni açılan program kenardan yüzerek girer, kapanan hızla yüzüp gider. Kü
 
 ## Kullanım
 
-[Son sürümün](../../releases/latest) zip dosyasını indir, aç ve `pc-aquarium.exe` dosyasına çift tıkla;
+**[Moonveil Cove 1.1.0’ı Windows x64 için indir](https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe)** · [Yedi resif ve kontroller](COVE.md)
+
+Aşağıdaki adımlar özgün PC Aquarium içindir.
+
+[Özgün PC Aquarium sürümünün](https://github.com/ahmtsahin/pc-aquarium/releases/latest) zip dosyasını indir, aç ve `pc-aquarium.exe` dosyasına çift tıkla;
 kurulum yok. (Zip'i açmadan da çalışır, ama o zaman "Windows açılınca başlat" seçeneği geçici bir
 klasörü hatırlar.) Balığın üstüne gelince programın bellek, işlemci ve bağlantı
 bilgisi görünür. **Sol tık** yem atar, **sağ tık** yakındaki balıkları ürkütür.

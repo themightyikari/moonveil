@@ -2,9 +2,12 @@
 <p align="center"><strong>A living Windows aquarium where your running programs become fish.</strong><br>
 Built by <a href="https://github.com/themightyikari">themightyikari</a> on <a href="https://github.com/ahmtsahin/pc-aquarium">Ahmet Şahin’s PC Aquarium</a>.</p>
 
+<p align="center"><strong><a href="https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe">↓ Download Moonveil Cove 1.1.0 for Windows x64</a></strong><br>
+All seven reefs in one 3D aquarium · <a href="https://github.com/themightyikari/moonveil/releases/tag/v1.1.0">Release notes and SHA-256</a> · <a href="COVE.md">Setup and controls</a></p>
+
 <p align="center"><a href="https://themightyikari.github.io/moonveil/cove/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cove/abyss.webp"><img src="docs/cove/seven.webp" width="100%" alt="A moving tour of Moonveil, the marble court, a kelp forest, a submerged plane, a tropical lagoon, Ember and a whale fall in the Abyss."></picture></a></p>
 
-<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/cove/#tour">▶ Watch the 2:36 swim</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#atlas">Explore 42 places</a>　·　<a href="COVE.md">Diver’s guide</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe">Download Studio 1.0.6 for Windows x64 ↓</a></strong></p>
+<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/cove/#tour">▶ Watch the 2:36 swim</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#atlas">Explore 42 places</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#night">Compare the light</a>　·　<a href="cove/">Cove source</a></strong></p>
 
 ## Seven reefs, one swim
 
@@ -12,7 +15,15 @@ Open enough tabs and your browser might become a whale. **Moonveil Cove** lets y
 
 [![The seven reef chapters start at 0:00, 0:24, 0:48, 1:12, 1:36, 2:00 and 2:24. Open the interactive route.](docs/cove/route.svg)](https://themightyikari.github.io/moonveil/cove/#tour)
 
-**Cove is a 3D development preview.** [Explore it in the browser](https://themightyikari.github.io/moonveil/cove/) through in-engine films, interactive light comparisons and field notes. The [current release and source on this branch](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) are **Studio 1.0.6**, the fixed-camera edition. Its installer does not include free swimming.
+### Install the 3D aquarium
+
+1. [Download the Cove installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe) and run **Moonveil-Cove-Setup-x64.exe**. The installer is unsigned, so Windows may show an unknown publisher warning. [Check the release and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0).
+2. Open **Moonveil Cove** from Start for a window, or **Moonveil Cove Wallpaper** to swim behind the desktop icons. Close any other aquarium wallpaper first. The first launch can take several minutes.
+3. Choose **Swim** and press **M** for all six places in your current reef. Choose **Moonveil Cove Demo** from Start to explore with simulated activity.
+
+No compiler is required. For the native renderer, exit the wallpaper and open **Moonveil Cove Native Wallpaper**. The earlier [Studio 1.0.6](#start-a-tank) is a separate fixed-camera edition.
+
+**Optional DLSS Super Resolution** runs on supported GPUs. The installer includes no NVIDIA DLLs. Open **Moonveil Cove DLSS Setup** from Start to review NVIDIA’s terms and choose whether to download the 276 MB package.
 
 <table>
 <tr>
@@ -44,7 +55,7 @@ A separate simulation sampled 131,029 fish positions across 42 viewpoints. Every
 
 <p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.6 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
 
-**[Install Studio](START.md)** · [User guide](MOONVEIL.md) · [Interactive atlas](https://themightyikari.github.io/moonveil/) · [Latest stable release](https://github.com/themightyikari/moonveil/releases/latest)
+**[Install Studio](START.md)** · [User guide](MOONVEIL.md) · [Interactive atlas](https://themightyikari.github.io/moonveil/) · [Studio 1.0.6 release](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone.
 
@@ -89,7 +100,7 @@ Click a fish to offer a flake. The jaw opens on approach and the fish turns back
 
 Eligible apps evolve at **2,000 MB** and revert below **1,600 MB**. The gap keeps a busy app from flipping back and forth. The fish keeps its position and identity as its body eases toward the new length. Even a program that started in a sardine school can grow up. Browsers are born whales. Security software keeps its fins.
 
-The **DLSS 5 · Two passes** study uses a frozen demo scene from our experimental build. Compare two post-upscale passes with one pass or the effect switched off. The public Windows download offers optional DLSS Super Resolution. The experimental provider stays separate.
+The **DLSS 5 · Two passes** study uses a frozen demo scene from our experimental build. Compare two post-upscale passes with one pass or the effect switched off. Studio’s Windows installer offers optional DLSS Super Resolution. The experimental provider stays separate.
 
 ## The frame under the frame
 
@@ -287,7 +298,9 @@ These films document several development builds. The atlas stills show the 1.0.4
 
 ## Start a tank
 
-**[Download Moonveil for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe)**　·　[Release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/latest)
+For free swimming, [install Moonveil Cove 1.1.0](#install-the-3d-aquarium). The instructions below cover the earlier fixed-camera edition.
+
+**[Download Studio 1.0.6 for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe)**　·　[Studio release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 Run the 7.2 MB installer and choose **Launch Moonveil**. Your aquarium starts behind the desktop icons. Open the shortcut again to bring back the dock. The installer is unsigned, so Windows may show an unknown publisher warning. No compiler, account or network connection is needed after downloading the base installer.
 
@@ -300,10 +313,10 @@ Run the 7.2 MB installer and choose **Launch Moonveil**. Your aquarium starts be
 To change graphics modes, **quit from the tray first**, then launch the other shortcut from Start. [DLSS walkthrough and removal](START.md#optional-dlss-super-resolution)
 
 <details>
-<summary><b>Build from source</b></summary>
+<summary><b>Build Studio from source</b></summary>
 
 
-**[Download the source ZIP](https://github.com/themightyikari/moonveil/archive/refs/heads/moonveil.zip)** · [Windows setup and controls](START.md) · [Troubleshooting](START.md#troubleshooting)
+**[Download Studio’s source ZIP](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-1.0.6-source.zip)** · [Windows setup and controls](START.md) · [Troubleshooting](START.md#troubleshooting)
 
 Install stable Rust for Windows x64 MSVC, Visual Studio C++ Build Tools and the Windows SDK. Make the SDK’s DirectX Shader Compiler available as `dxc.exe` on PATH or set `DXC` to its full path. From the extracted source folder run
 

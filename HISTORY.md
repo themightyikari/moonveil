@@ -43,3 +43,7 @@ Seven terrain meshes share their geometry with ray tracing. Wakes disturb surfac
 [Moonveil Cove](https://themightyikari.github.io/moonveil/cove/) brings seven reefs into one explorable space. The camera can drift, swim through each passage or hold its place behind the desktop icons. The journey passes the Drowned Crescent, a marble court, a steam tug, a grounded flying boat, an outrigger, a research sub and a whale fall.
 
 The [Cove guide](COVE.md) covers the 42 landmarks, each return route, feeding and dispersal, daytime and night lighting, and two full-route timing runs. This entry describes the development preview. Studio 1.0.6 remains the Windows release.
+
+## 14 December 2026 · Moonveil Cove 1.1.0 for Windows x64
+
+[Install the seven connected reefs](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0) with a per-user setup program. Window, wallpaper, Swim, demo and native fallback are available from Start. The optional DLSS Super Resolution helper checks the archive digest and requires agreement to the separate terms. Cove has its own settings, shortcuts and uninstaller. [Studio 1.0.6](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) remains available.

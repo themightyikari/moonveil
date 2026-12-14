@@ -4,7 +4,20 @@
 
 The best seat in this aquarium is a striped beach chair at the bottom of Tropical Lagoon. There’s a hat, a coconut and a small red crab who has been saving the seat for herself. Swim past her, turn left behind the outrigger and you can follow the sand all the way to a volcanic vent field.
 
-**Cove is the 3D Windows preview.** The seven reefs share one stretch of water. You can leave the camera drifting, steer through a passage or keep a particular view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium. This guide documents the development build shown in the films.
+**[Download Moonveil Cove 1.1.0 for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe)** · [Release notes, SHA-256 and source](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0)
+
+ The seven reefs share one stretch of water. You can leave the camera drifting, steer through a passage or keep a particular view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium.
+
+## Install on Windows
+
+1. Download **Moonveil-Cove-Setup-x64.exe** from the release above. The installer is unsigned, so Windows may show an unknown publisher warning. Check the file’s SHA-256 against the release before running it. You do not need Rust or a compiler.
+2. Run the per-user installer. It installs into `%LOCALAPPDATA%\Programs\Moonveil Cove` by default. A desktop shortcut and sign-in startup are optional. The startup task stays hidden if an existing Studio or PC Aquarium sign-in command would conflict.
+3. Open **Moonveil Cove** for a window with local process fish or **Moonveil Cove Demo** for a simulated school. The initial load can take several minutes while the driver prepares the scene.
+4. For desktop mode, exit other aquarium wallpapers and open **Moonveil Cove Wallpaper** in Start. Use **Swim in Moonveil Cove** to take control. When switching renderers, exit the active wallpaper from the tray first. Try **Moonveil Cove Native Wallpaper** for the raster fallback.
+
+**Optional DLSS Super Resolution.** All seven reefs work without downloading NVIDIA files. On supported hardware, exit Cove and open **Moonveil Cove DLSS Setup** in Start. Review the terms before choosing the separate 276 MB download. The helper checks the SHA-256 of the official archive. Reopen Cove and use **F4** to check the active features. Run the helper again to remove the optional files.
+
+**Settings and removal.** On first launch Cove can import previous Studio tuning, then saves independently in `%LOCALAPPDATA%\Moonveil Cove`. Uninstall from Windows Settings under Apps. Personal settings stay in place. The shipped build omits the optional experimental Vivid Pre provider used for some of the footage.
 
 ## First dive
 
@@ -12,7 +25,7 @@ The best seat in this aquarium is a striped beach chair at the bottom of Tropica
 2. **Pick a frame.** Press <kbd>Space</kbd> to rise or <kbd>C</kbd> to dive. Try lining up a school of fish between the arch and the ship.
 3. **Keep the view.** In wallpaper mode, press <kbd>Esc</kbd> or click **Keep**. The camera stays where you left it while the fish swim behind your icons. **Home** restores the opening drift of the current reef.
 
-> **Launching Cove** · The unsigned Windows x64 preview opens in a window by default. For wallpaper on the primary display, close any earlier aquarium wallpaper and launch `Moonveil Cove.exe` with `--wallpaper --live`. First launch can take several minutes. Use `--demo` in place of `--live` for simulated activity.
+> **First destination** · Choose Abyss beside Home, enter Swim and press **4** to visit the whale fall.
 
 ## Crossing chart
 
@@ -125,7 +138,7 @@ Two runs of the same swim on one Windows PC, measured after warm-up on 14 Decemb
 
 The lows include generated frames. Each run measured 4,680 presentations, so the 0.1% figure covers only four frame intervals. The [156-second film](https://themightyikari.github.io/moonveil/cove/#tour) plays the route at half speed using the native renderer.
 
-**What travels with the preview?** Cove uses its own depth and motion interpolation for dynamic frame generation. Ray tracing and interpolation depend on your GPU and driver. The test machine also had a local experimental provider for Vivid Pre. Optional NVIDIA libraries and personal settings stay separate from this showcase. Check the activity indicators under **F4** to see what’s running on your machine.
+**What ran during the test?** Cove uses its own depth and motion interpolation for dynamic frame generation. Ray tracing and interpolation depend on your GPU and driver. The test machine also had a local experimental provider for Vivid Pre. The installer includes neither the test machine’s personal settings nor its experimental graphics runtime. Check the activity indicators under **F4** to see what’s running on your machine.
 
 In a separate 21-minute simulation, all 131,029 sampled fish centres were in open water. Fins and tails can still brush scenery. At half population density, the whale fall feeding test brought five process fish close enough to inspect. Two caught a flake. [See every stop and feeding result](docs/cove/measurements.txt) or [replay the chart](https://themightyikari.github.io/moonveil/cove/#soundings).
 

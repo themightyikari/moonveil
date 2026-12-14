@@ -1,6 +1,8 @@
 # Moonveil 1.0.6
 
-[Windows installer](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/latest)
+This guide covers Studio 1.0.6. For the seven connected 3D reefs, see [Moonveil Cove](COVE.md).
+
+[Windows installer](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 Choose Native for the standard aquarium or DX12 for ray tracing, motion interpolation and optional DLSS Super Resolution. Open **GPU → DLSS SR** in DX12 to see whether the current frame used the optional runtime. Quit the active aquarium from the tray before switching between Start menu shortcuts.
 

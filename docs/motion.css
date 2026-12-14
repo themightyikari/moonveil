@@ -79,3 +79,9 @@ kbd{border:1px solid #a5bcce80;box-shadow:0 2px #8cabb3;border-radius:4px;paddin
 .diveFeature .ports img{display:block;aspect-ratio:16/9;object-fit:cover;border-radius:6px;width:100%;height:auto}
 .diveFeature .ports a:is(:hover,:focus-visible) img{outline:2px solid var(--a)}
 @media(max-width:780px){.diveFeature .ports{grid-template-columns:repeat(4,minmax(0,1fr))}.diveFeature .ports a{font-size:12px}}
+.editions{margin-top:28px}
+.editions>div{display:flex;flex-direction:column;align-items:flex-start}
+.editions .frame{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;margin-bottom:24px}
+.editions .actions{margin-top:auto;padding-top:22px;font-size:15px}
+.editions .text{margin-bottom:0}
+@media(max-width:820px){.editions{gap:48px}}

@@ -1,10 +1,12 @@
 # First dive • Windows x64
 
+This guide covers Studio 1.0.6. For the seven connected 3D reefs, see [Moonveil Cove](COVE.md).
+
 [Back to the aquarium](README.md) · [Detailed manual](MOONVEIL.md) · [Hardware and timing](ENGINEERING.md)
 
 ## Install on Windows
 
-[Download Moonveil for Windows x64](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Release notes and checksums](https://github.com/themightyikari/moonveil/releases/latest)
+[Download Moonveil for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe) · [Release notes and checksums](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 1. Save **Moonveil-Setup-x64.exe** from this project’s GitHub Releases. The file is unsigned. Check the release hash with `Get-FileHash .\Moonveil-Setup-x64.exe` in PowerShell before running it.
 2. Run the wizard. Leave **DirectX 12** unchecked for Native or select it for the DX12 wallpaper. Desktop and sign-in shortcuts are optional. The default installation folder is `%LOCALAPPDATA%\Programs\Moonveil`.

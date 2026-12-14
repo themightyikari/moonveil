@@ -10,11 +10,21 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+#if COVE
+[assembly: AssemblyTitle("Moonveil Cove DLSS Setup")]
+[assembly: AssemblyVersion("1.1.0.0")]
+#else
 [assembly: AssemblyTitle("Moonveil DLSS Setup")]
 [assembly: AssemblyVersion("1.0.6.0")]
+#endif
 
 internal sealed class DlssSetup : Form
 {
+#if COVE
+    const string App = "Moonveil Cove", Shortcut = "Moonveil Cove", Version = "1.1.0";
+#else
+    const string App = "Moonveil", Shortcut = "Moonveil DX12", Version = "1.0.6";
+#endif
     const string Source = "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip";
     const string ArchiveHash = "32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B";
     const string Folder = "dlss-2.14.16";
@@ -37,7 +47,7 @@ internal sealed class DlssSetup : Form
     }
 
     internal DlssSetup() {
-        Text = "Moonveil   /   Optional graphics";
+        Text = App + "   /   Optional graphics";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10);
         BackColor = Color.FromArgb(7, 22, 43);
@@ -122,6 +132,9 @@ internal sealed class DlssSetup : Form
                 }
             }
         }
+#if COVE
+        File.WriteAllText(Path.Combine(stage, ".moonveil-cove"), ArchiveHash);
+#endif
     }
 
     async void Download(object sender, EventArgs e) {
@@ -141,7 +154,7 @@ internal sealed class DlssSetup : Form
             message.Text = "Connecting to NVIDIA's release on GitHub…";
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             using (transfer = new WebClient()) {
-                transfer.Headers[HttpRequestHeader.UserAgent] = "Moonveil-DLSS-Setup/1.0.6";
+                transfer.Headers[HttpRequestHeader.UserAgent] = "Moonveil-DLSS-Setup/" + Version;
                 transfer.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs a) {
                     progress.Value = Math.Max(0,Math.Min(100,a.ProgressPercentage));
                     message.Text = "Downloading   ·   " + a.BytesReceived / 1000000 + " MB of 276 MB";
@@ -156,7 +169,7 @@ internal sealed class DlssSetup : Form
             Directory.Move(stage,dest);
             progress.Value = 100;
             accept.Visible = install.Visible = false;
-            message.Text = "Installed. Quit any running aquarium from the tray, then open Moonveil DX12.\r\nCheck DLSS SR in the dock to see whether it is active.";
+            message.Text = "Installed. Quit any running aquarium from the tray, then open " + Shortcut + ".\r\nCheck DLSS SR in the dock to see whether it is active.";
             close.Text = "Done";
         } catch (Exception error) {
             message.Text = error.Message;
@@ -182,12 +195,20 @@ internal sealed class DlssSetup : Form
         string dest = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Folder);
         if (Directory.Exists(dest)) {
             if (MessageBox.Show("Optional runtime folder detected. Remove the Moonveil DLSS files? Quit Moonveil first. You can run this setup again to reinstall.",
-                "Moonveil DLSS Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                App + " DLSS Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try {
                 if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0) throw new IOException("Unexpected folder link.");
+#if COVE
+                string owner = Path.Combine(dest, ".moonveil-cove");
+                if (!File.Exists(owner) || File.ReadAllText(owner) != ArchiveHash)
+                    throw new IOException("This folder was not installed by Cove. Nothing was removed.");
+#endif
                 foreach (string name in Files) File.Delete(Path.Combine(dest, Path.GetFileName(name)));
+#if COVE
+                File.Delete(owner);
+#endif
                 Directory.Delete(dest);
-                MessageBox.Show("Removed. Ray tracing is still available in Moonveil DX12.", "Moonveil");
+                MessageBox.Show("Removed. Ray tracing is still available in " + Shortcut + ".", App);
             } catch (Exception error) {
                 MessageBox.Show(error.Message, "Could not finish removing DLSS files");
             }
