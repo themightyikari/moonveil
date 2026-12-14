@@ -1,12 +1,54 @@
-<p align="center"><a href="https://themightyikari.github.io/moonveil/"><img src="docs/art/motion/banner.webp" width="100%" alt="Moonveil · PC Aquarium Studio. An orca passes above a violet reef."></a></p>
+<h1 align="center">Moonveil</h1>
+<p align="center"><strong>A living Windows aquarium where your running programs become fish.</strong><br>
+Built by <a href="https://github.com/themightyikari">themightyikari</a> on <a href="https://github.com/ahmtsahin/pc-aquarium">Ahmet Şahin’s PC Aquarium</a>.</p>
+
+<p align="center"><a href="https://themightyikari.github.io/moonveil/cove/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cove/abyss.webp"><img src="docs/cove/seven.webp" width="100%" alt="A moving tour of Moonveil, the marble court, a kelp forest, a submerged plane, a tropical lagoon, Ember and a whale fall in the Abyss."></picture></a></p>
+
+<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/cove/#tour">▶ Watch the 2:36 swim</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#atlas">Explore 42 places</a>　·　<a href="COVE.md">Diver’s guide</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe">Download Studio 1.0.6 for Windows x64 ↓</a></strong></p>
+
+## Seven reefs, one swim
+
+Open enough tabs and your browser might become a whale. **Moonveil Cove** lets you follow it. Swim under the arch in the pearl garden, turn between the marble columns and come up into a forest of gold. Six passages connect all seven reefs in both directions.
+
+[![The seven reef chapters start at 0:00, 0:24, 0:48, 1:12, 1:36, 2:00 and 2:24. Open the interactive route.](docs/cove/route.svg)](https://themightyikari.github.io/moonveil/cove/#tour)
+
+**Cove is a 3D development preview.** [Explore it in the browser](https://themightyikari.github.io/moonveil/cove/) through in-engine films, interactive light comparisons and field notes. The [current release and source on this branch](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) are **Studio 1.0.6**, the fixed-camera edition. Its installer does not include free swimming.
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="https://themightyikari.github.io/moonveil/cove/#reef/ruins/2"><img width="100%" src="docs/cove/ruins-motion.webp" alt="The camera circles the submerged head of David."></a><br><strong>01 · The marble court</strong><br>Swim around an 1890 plaster cast of David. Regent, the lobster, has claimed the best shade under the fallen stone.<br><br><a href="https://themightyikari.github.io/moonveil/cove/#film/24">Ruins · 0:24 ↗</a></td>
+<td width="33%" valign="top"><a href="https://themightyikari.github.io/moonveil/cove/#reef/ember/4"><img width="100%" src="docs/cove/ember-motion.webp" alt="An orange research sub rests beyond the glowing firelace fans."></a><br><strong>02 · The empty seat</strong><br>Look through the bow of the research sub. Beyond it, orange fans give way to violet chains of light.<br><br><a href="https://themightyikari.github.io/moonveil/cove/#film/132">Ember Gate · 2:12 ↗</a></td>
+<td width="33%" valign="top"><a href="https://themightyikari.github.io/moonveil/cove/#reef/abyss/4"><img width="100%" src="docs/cove/abyss-motion.webp" alt="A school glides over the exposed ribs of the whale fall."></a><br><strong>03 · The whale fall</strong><br>Follow the jaw to the ribs. Look for tiny colonies on the bones, then turn back to see a brass clock keeping aquarium time.<br><br><a href="https://themightyikari.github.io/moonveil/cove/#film/144">Abyss · 2:24 ↗</a></td>
+</tr>
+</table>
+
+### Take the camera
+
+Choose **Swim**, use **WASD** and drag to look around. **Esc** keeps the view behind the desktop icons. **Home** restores the local drift. A reef button fades to the next view, or you can swim every metre yourself. [Find both ends of every passage](COVE.md#crossing-chart).
+
+| Try the interactive study | Watch for |
+|---|---|
+| [Gather the process fish](https://themightyikari.github.io/moonveil/cove/#life) | Leave a flake hanging in open water. Nearby fish swim in for inspection. Press the mouse wheel in Cove to send them away. |
+| [Drag the light across the reef](https://themightyikari.github.io/moonveil/cove/#night) | Look for gold points on the kelp, electric blue clam mantles and the glowing bell chains of the Midnight Choir. |
+| [Replay a frame-time peak](https://themightyikari.github.io/moonveil/cove/#soundings) | Choose any of 13 sections to watch the same stretch of the journey. Both measured runs include generated frames. |
+
+<details><summary><strong>Under the hood · 9,360 measured frames and a 21-minute fish survey</strong></summary>
+
+Two wallpaper runs on one Windows PC used simulated activity, 720p upscaled to 1440p, one Vivid Pre pass, DXR and dynamic GPU interpolation. Each averaged 60.00 presented FPS, with about 30 rendered frames per second. The 1% lows were 58.25 and 58.68 FPS. The 0.1% lows were 55.89 and 57.18 FPS, based on four intervals per run. Optional graphics libraries were present on the test system. Results vary by computer.
+
+A separate simulation sampled 131,029 fish positions across 42 viewpoints. Every sampled body centre was in open water. Fins and tails may still brush scenery. [View the measurements](docs/cove/measurements.txt) · [Explore the graphs and download the CSV](https://themightyikari.github.io/moonveil/cove/#soundings)
+
+</details>
+
+## PC Aquarium Studio · Windows x64
+
 <p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.6 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
-<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
 
-# Moonveil
+**[Install Studio](START.md)** · [User guide](MOONVEIL.md) · [Interactive atlas](https://themightyikari.github.io/moonveil/) · [Latest stable release](https://github.com/themightyikari/moonveil/releases/latest)
 
-Open a browser and look for a whale. Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone. Moonveil turns the programs on a Windows desktop into a living reef.
+Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone.
 
-**Created from [Ahmet Sahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium).** Ahmet built the original desktop aquarium and the idea of letting system activity animate it. This independent Windows fork by [themightyikari](https://github.com/themightyikari) builds on that work with seven habitats, new models and behaviors, a floating studio dock and an experimental DX12 renderer. [Credits and licensing](CREDITS.md)
+**Thank you to [Ahmet Şahin](https://github.com/ahmtsahin/pc-aquarium)** for the original aquarium and the idea of letting system activity animate it. This independent fork adds new models and behaviors, reef lighting, a floating Studio dock and an experimental DX12 renderer. [Credits and licensing](CREDITS.md)
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/swim.webp" width="100%" alt="Loop of the orca model swimming above the reef. Open the cinema for the trailer."></a><br><b>▶ <a href="https://themightyikari.github.io/moonveil/#cinema">Watch the 28-second trailer</a></b>　·　<a href="docs/films/trailer.mp4">MP4</a>　·　<a href="docs/art/giants.webp">Still frame</a></p>
 
@@ -291,8 +333,8 @@ About 49 seconds per sample after warm-up. 720p input, 1440p reconstruction targ
 
 ## From the first tank to Moonveil
 
-[![A frame from the original PC Aquarium by Ahmet Sahin](media/day.jpg)](https://github.com/ahmtsahin/pc-aquarium)
-*The original PC Aquarium by Ahmet Sahin*
+[![A frame from the original PC Aquarium by Ahmet Şahin](media/day.jpg)](https://github.com/ahmtsahin/pc-aquarium)
+*The original PC Aquarium by Ahmet Şahin*
 
 [![New seafloor, coral gardens and jellyfish in Moonveil at night](docs/art/motion/moonveil.webp)](https://themightyikari.github.io/moonveil/#lab/original)
 *Moonveil • Opal Veil at 22:00*

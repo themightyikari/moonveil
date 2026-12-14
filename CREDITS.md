@@ -1,8 +1,14 @@
 # Credits and provenance
 
-**Ahmet Sahin ([ahmtsahin](https://github.com/ahmtsahin))** created [PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). The original aquarium supplied the process-as-fish idea, Windows wallpaper integration, system sampling, procedural rendering and the foundation for this work. Moonveil branched from [d2e0908](https://github.com/ahmtsahin/pc-aquarium/commit/d2e0908). Thank you, Ahmet.
+**Ahmet Şahin ([ahmtsahin](https://github.com/ahmtsahin))** created [PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). The original aquarium supplied the process-as-fish idea, Windows wallpaper integration, system sampling, procedural rendering and the foundation for this work. Moonveil branched from [d2e0908](https://github.com/ahmtsahin/pc-aquarium/commit/d2e0908). Thank you, Ahmet.
 
 **[themightyikari](https://github.com/themightyikari)** directs this independent Windows fork. The studio work includes lighting and terrain for seven habitats, new models and movement, the dock, camera and scene memories, pause controls, wallpaper interpolation, optional RTX experiments and this interactive field guide.
+
+## Moonveil Cove · Seven connected reefs
+
+The [interactive preview](https://themightyikari.github.io/moonveil/cove/) and [diver’s guide](COVE.md) use recordings and stills from the 3D development build of this fork. The opening reel cuts together the seven reefs. The [long swim](https://themightyikari.github.io/moonveil/cove/#tour) follows one continuous camera path. The clock measures aquarium time. The images and films use simulated PC activity. The frame-time plots come from two separate runs on one Windows PC. The [test record](docs/cove/measurements.txt) lists settings, frame counts, fish observations and limitations.
+
+The head of David in Ruins uses the [Statens Museum for Kunst scan of cast KAS2232](https://open.smk.dk/en/artwork/image/KAS2232) from the Royal Cast Collection. The 1890 plaster cast is after Michelangelo Buonarroti. [The scan](https://commons.wikimedia.org/wiki/File:Michelangelo_Buonarroti,_Hoved_fra_statuen_af_David,_,_KAS2232,_Statens_Museum_for_Kunst,_3D_model.stl) is dedicated to the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Moonveil converts it to a mesh, reconstructs normals and adds a weathered marble material. The drowned setting is fictional.
 
 ## Artwork and recordings
 

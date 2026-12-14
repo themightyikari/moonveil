@@ -37,3 +37,9 @@ Manual pause freezes animation, suspends sampling and mutes local sound. Resume 
 ## 1.0.4 • Under the sand
 
 Seven terrain meshes share their geometry with ray tracing. Wakes disturb surface light, shells follow local slopes and the old dashed shadows disappear from Pacific.
+
+## 14 December 2026 · From Moonveil to the Abyss
+
+[Moonveil Cove](https://themightyikari.github.io/moonveil/cove/) brings seven reefs into one explorable space. The camera can drift, swim through each passage or hold its place behind the desktop icons. The journey passes the Drowned Crescent, a marble court, a steam tug, a grounded flying boat, an outrigger, a research sub and a whale fall.
+
+The [Cove guide](COVE.md) covers the 42 landmarks, each return route, feeding and dispersal, daytime and night lighting, and two full-route timing runs. This entry describes the development preview. Studio 1.0.6 remains the Windows release.

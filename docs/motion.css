@@ -68,3 +68,14 @@ kbd{border:1px solid #a5bcce80;box-shadow:0 2px #8cabb3;border-radius:4px;paddin
 @media(max-width:930px){.hero .sea{width:97%}.lead{display:block}.lead p{margin-top:12px}.lightStory{grid-template-columns:1fr;gap:24px}.castCard{grid-template-columns:32% 1fr}#viewer:fullscreen{justify-content:flex-start}#viewer:fullscreen .wipe{width:100%}}
 @media(max-width:720px){.castCard{grid-template-columns:1fr;gap:14px}.castCard .between small{font-size:10px}.castCard h3 span{font-size:19px}#castNav a{display:none}#castNav button{padding:9px 13px;font-size:14px}.instruments .seg{gap:2px}.instruments button,.instruments label,.instruments select,#modes button{font-size:12px}#modes button{padding:7px 9px}.recipe small{font-size:10px}.wipe span{font-size:10px}.heroLinks{gap:10px 16px}.heroLinks a{font-size:13px}#films video{height:105px}.lead h2{margin-top:20px}#divide:after{width:32px;height:32px;font-size:18px}}
 @media(max-width:600px){.hero .sea{top:25px;right:-11%;width:126%;max-width:none;transform:none}.hero:after{background:linear-gradient(0deg,#060c1d 0%,#060c1d 51%,transparent 76%,#050c1ec9)}#viewer{border-radius:14px;margin-inline:-6px}#viewer .controls{margin-top:12px;padding-top:8px;gap:4px}.hero .intro{padding-top:clamp(190px,54vw,310px)}#modes{gap:5px}.wipe{margin:10px 0}.castCard{padding:23px 0}}
+
+.diveFeature{margin-top:20px;padding:22px 0 20px;border-block:1px solid var(--line)}
+.diveFeature>div:first-child,.trailers{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.trailers{margin:20px 0}
+.diveFeature>div:first-child a{font-size:18px;font-weight:600;text-decoration:none}
+.diveFeature>div:first-child span{font-size:14px;color:var(--dim)}
+.diveFeature .ports{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px;margin-top:16px}
+.diveFeature .ports a{text-decoration:none;font:500 14px/2.2 "Segoe UI",system-ui;color:#cce7f3}
+.diveFeature .ports img{display:block;aspect-ratio:16/9;object-fit:cover;border-radius:6px;width:100%;height:auto}
+.diveFeature .ports a:is(:hover,:focus-visible) img{outline:2px solid var(--a)}
+@media(max-width:780px){.diveFeature .ports{grid-template-columns:repeat(4,minmax(0,1fr))}.diveFeature .ports a{font-size:12px}}

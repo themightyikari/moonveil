@@ -16,7 +16,7 @@ function syncMotion(){
  for(const v of live){
   if(!v.isConnected){v.pause();sight.unobserve(v);live.delete(v);continue}
   if(!moving||document.hidden||theatre.open||v.hidden||v.dataset.paused){v.pause();continue}
-  if(!v.getAttribute('src'))v.src='art/motion/'+v.dataset.loop+'.mp4';
+  if(!v.getAttribute('src'))v.src=v.dataset.preview || 'art/motion/'+v.dataset.loop+'.mp4';
   v.muted=true;v.play().catch(()=>{})
  }
 }
