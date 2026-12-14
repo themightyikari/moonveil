@@ -40,7 +40,7 @@ Seven terrain meshes share their geometry with ray tracing. Wakes disturb surfac
 
 ## 14 December 2026 · From Moonveil to the Abyss
 
-[Moonveil Cove](https://themightyikari.github.io/moonveil/cove/) brings seven reefs into one explorable space. The camera can drift, swim through each passage or hold its place behind the desktop icons. The journey passes the Drowned Crescent, a marble court, a steam tug, a grounded flying boat, an outrigger, a research sub and a whale fall.
+[Moonveil Cove](https://themightyikari.github.io/moonveil/cove/) lets you swim between seven reefs. The camera can drift, swim through each passage or hold its place behind the desktop icons. The journey passes the Drowned Crescent, a marble court, a steam tug, a grounded flying boat, an outrigger, a research sub and a whale fall.
 
 The [Cove guide](COVE.md) covers the 42 landmarks, each return route, feeding and dispersal, daytime and night lighting, and two full-route timing runs. This entry describes the development preview. Studio 1.0.6 remains the Windows release.
 
@@ -51,3 +51,7 @@ The [Cove guide](COVE.md) covers the 42 landmarks, each return route, feeding an
 ## 14 December 2026 · Moonveil Cove 1.1.1
 
 [The faster launch](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1) prepares fish, reefs and shaders in parallel and includes Microsoft’s DirectX Shader Compiler. The animated loading screen shows completed work and lets you cancel startup. On [one test PC](COVE.md#startup), DX12 renderer setup dropped from 167.7 to 8.3 seconds. The first frame appeared at 9.25 seconds in a window and 9.55 seconds as wallpaper.
+
+## 14 December 2026 · Moonveil Cove 1.1.2
+
+The loading screen and website now use the product name without a tagline.

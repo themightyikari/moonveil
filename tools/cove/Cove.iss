@@ -1,7 +1,7 @@
 ; Build with ISCC /DStage=<release directory> /DOutDir=<output directory> Cove.iss
 ; Keep Cove independent of Studio, the portable builds and their login settings.
 #define Project "https://github.com/themightyikari/moonveil"
-#define Version "1.1.1"
+#define Version "1.1.2"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define RunName "Moonveil Cove"
 #define WallpaperArgs "--wallpaper --live"

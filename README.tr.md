@@ -31,7 +31,7 @@ Yeni açılan program kenardan yüzerek girer, kapanan hızla yüzüp gider. Kü
 
 ## Kullanım
 
-**[Moonveil Cove 1.1.1’i Windows x64 için indir](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe)** · [Yedi resif ve kontroller](COVE.md)
+**[Moonveil Cove 1.1.2’i Windows x64 için indir](https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-Setup-x64.exe)** · [Yedi resif ve kontroller](COVE.md)
 
 Cove yedi resifi hazırlarken hareketli yükleme ekranında hangi işlemin sürdüğünü görebilirsin. İlerleme çubuğu işler tamamlandıkça dolar. Açılışı iptal etmek için **×** düğmesine tıkla.
 

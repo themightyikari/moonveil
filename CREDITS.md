@@ -20,7 +20,7 @@ In-game guide references include the [Monterey Bay Aquarium](https://www.montere
 
 ## Windows distribution
 
-The [Cove 1.1.1 release](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1) includes the complete [Cove source](cove/), the [installer scripts](tools/cove/), the shared [optional setup helper](tools/release/DlssSetup.cs), the corresponding license texts and checksums. The installer includes the [Microsoft DirectX Shader Compiler and accompanying notices](THIRD-PARTY.md#directx-shader-compiler). The older Studio edition retains its own release and installer.
+The [Cove 1.1.2 release](https://github.com/themightyikari/moonveil/releases/tag/v1.1.2) includes the complete [Cove source](cove/), the [installer scripts](tools/cove/), the shared [optional setup helper](tools/release/DlssSetup.cs), the corresponding license texts and checksums. The installer includes the [Microsoft DirectX Shader Compiler and accompanying notices](THIRD-PARTY.md#directx-shader-compiler). The older Studio edition retains its own release and installer.
 
 The combined Moonveil executable and optional setup helper are distributed under [GPL-3.0-or-later](LICENSE-streamline.txt). The [Studio 1.0.6 release](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) includes corresponding source. The installer uses [Inno Setup](https://jrsoftware.org/). The helper includes license text from [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) for review. NVIDIA runtime binaries are downloaded separately under NVIDIA’s own terms.
 

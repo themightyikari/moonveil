@@ -4,9 +4,9 @@
 
 The best seat in this aquarium is a striped beach chair at the bottom of Tropical Lagoon. There’s a hat, a coconut and a small red crab who has been saving the seat for herself. Swim past her, turn left behind the outrigger and you can follow the sand all the way to a volcanic vent field.
 
-**[Download Moonveil Cove 1.1.1 for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe)** · [Release notes, SHA-256 and source](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1)
+**[Download Moonveil Cove 1.1.2 for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-Setup-x64.exe)** · [Release notes, SHA-256 and source](https://github.com/themightyikari/moonveil/releases/tag/v1.1.2)
 
-The seven reefs share one stretch of water. You can leave the camera drifting, steer through a passage or keep a particular view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium.
+Swim between reefs, let the camera drift or keep a favorite view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium.
 
 ## Install on Windows
 
@@ -25,7 +25,7 @@ The seven reefs share one stretch of water. You can leave the camera drifting, s
 
 In a window or as wallpaper, Cove shows an animated progress bar while it prepares the seven reefs. Each stage advances the bar when it finishes. The light keeps moving while a longer task runs. Click **×** to cancel, or press **Esc** with the loading screen in focus.
 
-Cove 1.1.1 prepares fish, scenery and shaders in parallel and includes Microsoft’s DirectX Shader Compiler (DXC). On one Windows PC, DX12 renderer setup took **8.3 seconds**, down from **167.7 seconds** in 1.1.0. The installed build drew its first frame in **9.25 seconds** in a window with simulated fish and **9.55 seconds** in wallpaper mode with live process fish. Both used ray tracing, 1280×720 input, 2560×1440 output and DLSS off. Launch time depends on hardware and drivers.
+Cove prepares fish, scenery and shaders in parallel and includes Microsoft’s DirectX Shader Compiler (DXC). On our Windows test PC, DX12 renderer setup took **8.3 seconds** in 1.1.1, down from **167.7 seconds** in 1.1.0. The installed build drew its first frame in **9.25 seconds** in a window with simulated fish and **9.55 seconds** in wallpaper mode with live process fish. Both used ray tracing, 1280×720 input, 2560×1440 output and DLSS off. Launch time depends on hardware and drivers.
 
 ## First dive
 
@@ -50,7 +50,7 @@ Press <kbd>M</kbd> for **Places**. Pick the departure point in either column, th
 
 For a shortcut, choose a reef beside **Home** or press <kbd>N</kbd> while swimming. The view fades across in about a second and a half. The shoals keep their territories.
 
-## Seven reefs, 42 places
+## Reef landmarks
 
 The numbers below match the top row of your keyboard. Each reef has six stops. **4** always takes you to a wreck or, in the deepest water, a whale fall.
 

@@ -136,14 +136,6 @@ impl Art {
         }
         let font = load_font(&["seguisb.ttf", "segoeui.ttf", "arial.ttf", "tahoma.ttf"]);
         if let Some(label) = font.as_ref() {
-            scene.text(
-                label,
-                "SEVEN REEFS   /   ONE SWIM",
-                [87, 55],
-                11.,
-                2.,
-                0xb3f7f0,
-            );
             let roman = load_font(&["georgia.ttf", "times.ttf"]);
             scene.text(
                 roman.as_ref().unwrap_or(label),

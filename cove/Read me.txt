@@ -1,5 +1,5 @@
 MOONVEIL    /    THE PEARL COVE    +    RUINS    +    KELP    +    MID-PACIFIC    +    TROPICAL LAGOON    +    EMBER    +    ABYSS
-Moonveil Cove 1.1.1 for Windows x64     ·     themightyikari
+Moonveil Cove 1.1.2 for Windows x64     ·     themightyikari
 
 START MENU
 
@@ -180,7 +180,7 @@ https://open.smk.dk/en/artwork/image/KAS2232
 
 Keep the compiler folder beside Moonveil Cove.exe for faster DirectX 12 startup. It contains Microsoft DirectX Shader Compiler 1.9.2602.17 and the accompanying notices in LICENSE-LLVM.txt and LICENSE-MS.txt.
 
-The original aquarium retains its MIT notice in LICENSE.txt. The combined executable and optional setup helper are distributed under GPL-3.0-or-later. See LICENSE-streamline.txt, Dependencies.txt and THIRD-PARTY.md. The source archive is available with the installer at https://github.com/themightyikari/moonveil/releases/tag/v1.1.1
+The original aquarium retains its MIT notice in LICENSE.txt. The combined executable and optional setup helper are distributed under GPL-3.0-or-later. See LICENSE-streamline.txt, Dependencies.txt and THIRD-PARTY.md. The source archive is available with the installer at https://github.com/themightyikari/moonveil/releases/tag/v1.1.2
 
 The country lookup converts DB-IP IP to Country Lite, December 2026, under Creative Commons Attribution 4.0.
 https://db-ip.com

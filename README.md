@@ -2,22 +2,22 @@
 <p align="center"><strong>A living Windows aquarium where your running programs become fish.</strong><br>
 Built by <a href="https://github.com/themightyikari">themightyikari</a> on <a href="https://github.com/ahmtsahin/pc-aquarium">Ahmet Şahin’s PC Aquarium</a>.</p>
 
-<p align="center"><strong><a href="https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe">↓ Download Moonveil Cove 1.1.1 for Windows x64</a></strong><br>
-All seven reefs in one 3D aquarium · <a href="https://github.com/themightyikari/moonveil/releases/tag/v1.1.1">Release notes and SHA-256</a> · <a href="COVE.md">Setup and controls</a></p>
+<p align="center"><strong><a href="https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-Setup-x64.exe">↓ Download Moonveil Cove 1.1.2 for Windows x64</a></strong><br>
+<a href="https://github.com/themightyikari/moonveil/releases/tag/v1.1.2">Release notes and SHA-256</a> · <a href="COVE.md">Setup and controls</a></p>
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/cove/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cove/abyss.webp"><img src="docs/cove/seven.webp" width="100%" alt="A moving tour of Moonveil, the marble court, a kelp forest, a submerged plane, a tropical lagoon, Ember and a whale fall in the Abyss."></picture></a></p>
 
 <p align="center"><strong><a href="https://themightyikari.github.io/moonveil/cove/#tour">▶ Watch the 2:36 swim</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#atlas">Explore 42 places</a>　·　<a href="https://themightyikari.github.io/moonveil/cove/#night">Compare the light</a>　·　<a href="cove/">Cove source</a></strong></p>
 
-## Seven reefs, one swim
+## Moonveil Cove
 
-Open enough tabs and your browser might become a whale. **Moonveil Cove** lets you follow it. Swim under the arch in the pearl garden, turn between the marble columns and come up into a forest of gold. Six passages connect all seven reefs in both directions.
+Open enough tabs and your browser might become a whale. You can follow it through the arch in the pearl garden, past the marble columns in Ruins and into the kelp forest. You can swim between all seven reefs in either direction.
 
 [![The seven reef chapters start at 0:00, 0:24, 0:48, 1:12, 1:36, 2:00 and 2:24. Open the interactive route.](docs/cove/route.svg)](https://themightyikari.github.io/moonveil/cove/#tour)
 
 ### Install the 3D aquarium
 
-1. [Download the Cove installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe) and run **Moonveil-Cove-Setup-x64.exe**. The installer is unsigned, so Windows may show an unknown publisher warning. [Check the release and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1).
+1. [Download the Cove installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-Setup-x64.exe) and run **Moonveil-Cove-Setup-x64.exe**. The installer is unsigned, so Windows may show an unknown publisher warning. [Check the release and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.1.2).
 2. Open **Moonveil Cove** from Start for a window, or **Moonveil Cove Wallpaper** to swim behind the desktop icons. Close any other aquarium wallpaper first.
 3. Choose **Swim** and press **M** for all six places in your current reef. Choose **Moonveil Cove Demo** from Start to explore with simulated activity.
 
@@ -300,7 +300,7 @@ These films document several development builds. The atlas stills show the 1.0.4
 
 ## Start a tank
 
-For free swimming, [install Moonveil Cove 1.1.1](#install-the-3d-aquarium). The instructions below cover the earlier fixed-camera edition.
+For free swimming, [install Moonveil Cove 1.1.2](#install-the-3d-aquarium). The instructions below cover the earlier fixed-camera edition.
 
 **[Download Studio 1.0.6 for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe)**　·　[Studio release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 

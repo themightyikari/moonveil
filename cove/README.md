@@ -1,6 +1,6 @@
-# Moonveil Cove 1.1.1
+# Moonveil Cove 1.1.2
 
-[Windows installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe) · [Controls and first swim](../COVE.md) · [Seven-reef tour](https://themightyikari.github.io/moonveil/cove/)
+[Windows installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-Setup-x64.exe) · [Controls and first swim](../COVE.md) · [Seven-reef tour](https://themightyikari.github.io/moonveil/cove/)
 
 This directory contains the source of the seven-reef 3D application. The project at the repository root is the older Studio edition. The two builds have independent settings and install paths. All seven reefs run without optional graphics downloads.
 
@@ -25,7 +25,7 @@ Run without flags to see local processes in a window. Use `--wallpaper --live` f
 
 Use Python 3.10+, the .NET Framework 4.x compiler and Inno Setup 6 in addition to the app prerequisites. The installer uses static MSVC runtime linking for the application and compiles a separate, optional DLSS SR setup helper. The helper presents the applicable terms before it can download anything. The installer contains no NVIDIA runtime binaries.
 
-Use a new PowerShell session with `DXC` and `RC` set as above. From the **parent** of this folder, pass the `terms` directory from the [corresponding source ZIP](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-1.1.1-source.zip), or an existing official Streamline 2.14.16 SDK ZIP to extract the two pinned license texts.
+Use a new PowerShell session with `DXC` and `RC` set as above. From the **parent** of this folder, pass the `terms` directory from the [corresponding source ZIP](https://github.com/themightyikari/moonveil/releases/download/v1.1.2/Moonveil-Cove-1.1.2-source.zip), or an existing official Streamline 2.14.16 SDK ZIP to extract the two pinned license texts.
 
 ```powershell
 .\tools\cove\Build.ps1 -OutputDirectory .\target\cove-build -LicenseSource .\terms -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
