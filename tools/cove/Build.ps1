@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [Parameter(Mandatory=$true)][string]$LicenseSource,
     [Parameter(Mandatory=$true)][string]$Compiler,
+    [string]$DxcArchive,
     [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,14 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $sdk = (Resolve-Path -LiteralPath $LicenseSource).Path
 $iscc = (Resolve-Path -LiteralPath $Compiler).Path
+$prepareArgs = @()
+if ($DxcArchive) {
+    $prepareArgs += @('--dxc-archive', (Resolve-Path -LiteralPath $DxcArchive).Path)
+}
+if ($Offline) {
+    if (!$DxcArchive) { throw 'Pass -DxcArchive with Microsoft.Direct3D.DXC 1.9.2602.17.nupkg for an offline build.' }
+    $prepareArgs += '--offline'
+}
 $stage = Join-Path $dir 'stage'
 $out = Join-Path $dir 'publish'
 if (Test-Path -LiteralPath (Join-Path $out 'Moonveil-Cove-Setup-x64.exe')) {
@@ -34,7 +43,7 @@ try {
     cargo build @flags
     if ($LASTEXITCODE) { throw 'Cargo build failed' }
     $exe = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc\release\pc-aquarium.exe'
-    python (Join-Path $PSScriptRoot 'prepare.py') $exe $sdk $stage
+    python (Join-Path $PSScriptRoot 'prepare.py') $exe $sdk $stage @prepareArgs
     if ($LASTEXITCODE) { throw 'Cove staging failed' }
     & $iscc "/DStage=$stage" "/DOutDir=$out" (Join-Path $PSScriptRoot 'Cove.iss')
     if ($LASTEXITCODE) { throw 'Installer compilation failed' }

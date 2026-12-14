@@ -1,5 +1,5 @@
 MOONVEIL    /    THE PEARL COVE    +    RUINS    +    KELP    +    MID-PACIFIC    +    TROPICAL LAGOON    +    EMBER    +    ABYSS
-Moonveil Cove 1.1.0 for Windows x64     ·     themightyikari
+Moonveil Cove 1.1.1 for Windows x64     ·     themightyikari
 
 START MENU
 
@@ -14,7 +14,9 @@ Moonveil Cove Guide opens this file.
 Try the Abyss button beside Home. Choose Swim, then press 4 to see the whale fall.
 See all 42 viewpoints and the film at https://themightyikari.github.io/moonveil/cove/
 
-Open Moonveil Cove.exe. Allow time for the reefs to load and the camera to map open water. The first launch can take several minutes while the graphics driver prepares the scene. This is a local, unsigned, 64-bit Windows build. It starts in a window with live PC activity and the last saved lighting. For the interactive wallpaper, run Moonveil Cove.exe with --wallpaper --live. It attaches to the primary display. Closing the cove leaves the Windows wallpaper settings unchanged. Exit the previous wallpaper app first if it is running.
+Open Moonveil Cove.exe. The animated loading screen shows the current task. The bar advances as work finishes across all seven reefs. Click × to cancel or press Esc with the loading screen in focus.
+
+This is an unsigned, 64-bit Windows build. It starts in a window with live PC activity and the last saved lighting. For the interactive wallpaper, run Moonveil Cove.exe with --wallpaper --live. It attaches to the primary display. Closing the cove leaves the Windows wallpaper settings unchanged. Exit the previous wallpaper app first if it is running.
 
 ON THE DESKTOP
 
@@ -176,7 +178,9 @@ https://github.com/themightyikari/moonveil
 David uses the public-domain scan of the 1890 cast KAS2232 from the Royal Cast Collection at Statens Museum for Kunst. The scan carries a CC0 dedication. The model was converted, shaded as weathered marble and placed in a fictional underwater court.
 https://open.smk.dk/en/artwork/image/KAS2232
 
-The original aquarium retains its MIT notice in LICENSE.txt. The combined executable and optional setup helper are distributed under GPL-3.0-or-later. See LICENSE-streamline.txt, Dependencies.txt and THIRD-PARTY.md. The source archive is available with the installer at https://github.com/themightyikari/moonveil/releases/tag/v1.1.0
+Keep the compiler folder beside Moonveil Cove.exe for faster DirectX 12 startup. It contains Microsoft DirectX Shader Compiler 1.9.2602.17 and the accompanying notices in LICENSE-LLVM.txt and LICENSE-MS.txt.
+
+The original aquarium retains its MIT notice in LICENSE.txt. The combined executable and optional setup helper are distributed under GPL-3.0-or-later. See LICENSE-streamline.txt, Dependencies.txt and THIRD-PARTY.md. The source archive is available with the installer at https://github.com/themightyikari/moonveil/releases/tag/v1.1.1
 
 The country lookup converts DB-IP IP to Country Lite, December 2026, under Creative Commons Attribution 4.0.
 https://db-ip.com

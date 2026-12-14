@@ -1,5 +1,7 @@
 """Prepare the explicit Cove installer payload on Windows. Python 3.10+."""
+import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -7,11 +9,54 @@ import shutil
 import struct
 import subprocess
 import sys
+from urllib.request import urlopen
 import zipfile
 
+DXC_URL = ("https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.9.2602.17/"
+           "microsoft.direct3d.dxc.1.9.2602.17.nupkg")
+DXC_SIZE = 48_843_230
+DXC_SHA256 = "95703ca504f1c42b8fc3f0d1c4a7fed56bae16299cf253d432bc90c24a86ae9a"
+DXC_FILES = {
+    "build/native/bin/x64/dxcompiler.dll": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75",
+    "build/native/bin/x64/dxil.dll": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de",
+    "LICENSE-LLVM.txt": "729615317e28dd03907e46f0fc3b5e88f7853cee61d1a1471d2749335516b46f",
+    "LICENSE-MS.txt": "734f72f239fe7b07b4c7203f294c1a7ce27095687278bab7e56d630d7c672963",
+}
+
+
+def stage_compiler(archive: Path | None, dest: Path) -> None:
+    # Verify the package before parsing it. Never unpack arbitrary archive paths.
+    try:
+        with archive.open("rb") if archive else urlopen(DXC_URL, timeout=120) as source:
+            package = source.read(DXC_SIZE + 1)
+    except OSError as error:
+        sys.exit(f"Cannot read the DXC package. Use --dxc-archive with {DXC_URL}. {error}")
+    if len(package) != DXC_SIZE or hashlib.sha256(package).hexdigest() != DXC_SHA256:
+        sys.exit("Unexpected Microsoft.Direct3D.DXC package. Check version and SHA-256.")
+    with zipfile.ZipFile(io.BytesIO(package)) as z:
+        files = {}
+        for member, digest in DXC_FILES.items():
+            data = z.read(member)
+            if hashlib.sha256(data).hexdigest() != digest:
+                sys.exit("Unexpected DXC file in " + member)
+            files[Path(member).name] = data
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (dest / name).write_bytes(data)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("binary", type=Path)
+parser.add_argument("license_source", type=Path)
+parser.add_argument("stage", type=Path)
+parser.add_argument("--dxc-archive", type=Path, help="Local Microsoft.Direct3D.DXC 1.9.2602.17 .nupkg")
+parser.add_argument("--offline", action="store_true", help="Require a local DXC package")
+args = parser.parse_args()
+if args.offline and not args.dxc_archive:
+    parser.error("--offline requires --dxc-archive")
 root = Path(__file__).resolve().parents[2]
 src = root / "cove"
-binary, sdk, stage = (Path(value).resolve() for value in sys.argv[1:])
+binary, sdk, stage = args.binary.resolve(), args.license_source.resolve(), args.stage.resolve()
 stage.mkdir(exist_ok=True, parents=True)
 exe = binary.read_bytes()
 if exe[:2] != b'MZ' or exe[struct.unpack_from('<I',exe,60)[0]:][:6] != b'PE\0\0\x64\x86':
@@ -40,6 +85,7 @@ for name, (member, digest) in terms.items():
         sys.exit("Unexpected license text in " + name)
     (resources/name).write_bytes(data)
 
+stage_compiler(args.dxc_archive, stage / "compiler")
 for origin, dest in [(binary, "Moonveil Cove.exe"), (root/"LICENSE", "LICENSE.txt"),
                      (root/"LICENSE-streamline.txt", "LICENSE-streamline.txt"),
                      (root/"THIRD-PARTY.md", "THIRD-PARTY.md"), (src/"Moonveil.ico", "Moonveil.ico"),

@@ -47,3 +47,7 @@ The [Cove guide](COVE.md) covers the 42 landmarks, each return route, feeding an
 ## 14 December 2026 · Moonveil Cove 1.1.0 for Windows x64
 
 [Install the seven connected reefs](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0) with a per-user setup program. Window, wallpaper, Swim, demo and native fallback are available from Start. The optional DLSS Super Resolution helper checks the archive digest and requires agreement to the separate terms. Cove has its own settings, shortcuts and uninstaller. [Studio 1.0.6](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6) remains available.
+
+## 14 December 2026 · Moonveil Cove 1.1.1
+
+[The faster launch](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1) prepares fish, reefs and shaders in parallel and includes Microsoft’s DirectX Shader Compiler. The animated loading screen shows completed work and lets you cancel startup. On [one test PC](COVE.md#startup), DX12 renderer setup dropped from 167.7 to 8.3 seconds. The first frame appeared at 9.25 seconds in a window and 9.55 seconds as wallpaper.

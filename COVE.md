@@ -4,20 +4,28 @@
 
 The best seat in this aquarium is a striped beach chair at the bottom of Tropical Lagoon. There’s a hat, a coconut and a small red crab who has been saving the seat for herself. Swim past her, turn left behind the outrigger and you can follow the sand all the way to a volcanic vent field.
 
-**[Download Moonveil Cove 1.1.0 for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe)** · [Release notes, SHA-256 and source](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0)
+**[Download Moonveil Cove 1.1.1 for Windows x64](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe)** · [Release notes, SHA-256 and source](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1)
 
- The seven reefs share one stretch of water. You can leave the camera drifting, steer through a passage or keep a particular view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium.
+The seven reefs share one stretch of water. You can leave the camera drifting, steer through a passage or keep a particular view as your wallpaper. The fish still follow the fortunes of the programs on your PC. The [Studio 1.0.6 installer](START.md) contains the earlier desktop aquarium.
 
 ## Install on Windows
 
 1. Download **Moonveil-Cove-Setup-x64.exe** from the release above. The installer is unsigned, so Windows may show an unknown publisher warning. Check the file’s SHA-256 against the release before running it. You do not need Rust or a compiler.
 2. Run the per-user installer. It installs into `%LOCALAPPDATA%\Programs\Moonveil Cove` by default. A desktop shortcut and sign-in startup are optional. The startup task stays hidden if an existing Studio or PC Aquarium sign-in command would conflict.
-3. Open **Moonveil Cove** for a window with local process fish or **Moonveil Cove Demo** for a simulated school. The initial load can take several minutes while the driver prepares the scene.
+3. Open **Moonveil Cove** for a window with local process fish or **Moonveil Cove Demo** for a simulated school.
 4. For desktop mode, exit other aquarium wallpapers and open **Moonveil Cove Wallpaper** in Start. Use **Swim in Moonveil Cove** to take control. When switching renderers, exit the active wallpaper from the tray first. Try **Moonveil Cove Native Wallpaper** for the raster fallback.
 
 **Optional DLSS Super Resolution.** All seven reefs work without downloading NVIDIA files. On supported hardware, exit Cove and open **Moonveil Cove DLSS Setup** in Start. Review the terms before choosing the separate 276 MB download. The helper checks the SHA-256 of the official archive. Reopen Cove and use **F4** to check the active features. Run the helper again to remove the optional files.
 
 **Settings and removal.** On first launch Cove can import previous Studio tuning, then saves independently in `%LOCALAPPDATA%\Moonveil Cove`. Uninstall from Windows Settings under Apps. Personal settings stay in place. The shipped build omits the optional experimental Vivid Pre provider used for some of the footage.
+
+## Startup
+
+[Watch the loading screen](https://themightyikari.github.io/moonveil/cove/loading.mp4) replay the timing from the window test.
+
+In a window or as wallpaper, Cove shows an animated progress bar while it prepares the seven reefs. Each stage advances the bar when it finishes. The light keeps moving while a longer task runs. Click **×** to cancel, or press **Esc** with the loading screen in focus.
+
+Cove 1.1.1 prepares fish, scenery and shaders in parallel and includes Microsoft’s DirectX Shader Compiler (DXC). On one Windows PC, DX12 renderer setup took **8.3 seconds**, down from **167.7 seconds** in 1.1.0. The installed build drew its first frame in **9.25 seconds** in a window with simulated fish and **9.55 seconds** in wallpaper mode with live process fish. Both used ray tracing, 1280×720 input, 2560×1440 output and DLSS off. Launch time depends on hardware and drivers.
 
 ## First dive
 

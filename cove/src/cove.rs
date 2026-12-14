@@ -16,6 +16,8 @@ use winit::{
 };
 mod desktop;
 mod dock;
+pub(crate) mod loading;
+mod loading_art;
 pub mod helm;
 mod pipeline;
 pub(crate) mod profile;
@@ -99,7 +101,8 @@ impl Session {
         display: Option<sys::screens::Rect>,
     ) -> Result<Self, String> {
         let mut attrs = Window::default_attributes()
-            .with_title("Moonveil  ·  Growing the cove…")
+            .with_visible(false)
+            .with_title("Moonveil Cove")
             .with_inner_size(LogicalSize::new(1280., 720.))
             .with_min_inner_size(LogicalSize::new(760., 448.))
             .with_window_icon(Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok());
@@ -134,6 +137,7 @@ impl Session {
                 eprintln!("Startup {phase} {:.3}s", launched.elapsed().as_secs_f32());
             }
         };
+        loading::checkpoint()?;
         crate::rtx::prepare(opts.tune, display.is_some());
         let instance = gfx::new_instance();
         let surface = instance
@@ -159,7 +163,10 @@ impl Session {
             view
         };
         mark("presenter");
+        loading::complete(loading::Step::Display);
+        loading::checkpoint()?;
         let mut core = Core::new(gpu, view, w, h, &opts);
+        loading::checkpoint()?;
         mark("renderer");
         let dock = &mut core.hud.dock;
         dock.rtx = rt.is_some();
@@ -614,6 +621,7 @@ impl ApplicationHandler for Viewer {
         if self.session.is_some() {
             return;
         }
+        let splash = loading::Splash::start(false, self.smoke);
         match Session::open(el, self.smoke, None) {
             Ok(mut s) => {
                 if self.smoke {
@@ -626,6 +634,22 @@ impl ApplicationHandler for Viewer {
                         return;
                     }
                     self.check = Some(Instant::now());
+                } else {
+                    if let Err(error) = s.frame() {
+                        self.err = Some(error);
+                        el.exit();
+                        return;
+                    }
+                    splash.ready();
+                }
+                drop(splash);
+                if loading::cancelled() {
+                    el.exit();
+                    return;
+                }
+                if !self.smoke {
+                    s.window.set_visible(true);
+                    s.freeze();
                 }
                 s.window.request_redraw();
                 self.session = Some(s)
@@ -741,6 +765,7 @@ impl ApplicationHandler for Viewer {
 fn smoke(s: &mut Session) -> Result<(), String> {
     use MouseButton::Left;
     s.frame()?;
+    loading::complete(loading::Step::Frame);
     let (w, h) = (s.cfg.width as f32, s.cfg.height as f32);
     if !s.core.is_demo() {
         if s.core.world.snapshot.entries.is_empty() || s.core.hud.dock.live.selected.is_empty() {
@@ -868,6 +893,9 @@ pub fn run() -> Result<(), String> {
         smoke: std::env::args().any(|a| a == "--verify-window"),
     };
     el.run_app(&mut viewer).map_err(|e| e.to_string())?;
+    if loading::cancelled() {
+        return Ok(());
+    }
     if let Some(error) = viewer.err {
         return Err(error);
     }

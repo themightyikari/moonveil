@@ -178,19 +178,41 @@ pub struct Core {
 impl Core {
     pub fn new(gpu: Gpu, out_format: wgpu::TextureFormat, w: u32, h: u32, opts: &Options) -> Core {
         sys::memory_mark("başlangıç", "start");
-        let assets = crate::fish::build_assets();
-        sys::memory_mark("balık modelleri ve dokuları üretildi", "fish models and textures generated");
-        let mut scenery = scene::env::build(7);
-        let dive=crate::dive::Dive::new(&scenery);
-        scenery.place_shoals(|p|dive.fish_clear(p));
-        crate::sim::canopy::MAP.get_or_init(||crate::sim::canopy::Canopy::bake(&scenery,true));
+        // These generators use independent seeds. Build them while the GPU
+        // prepares its shader pipelines, then join before submitting the scene.
+        use crate::cove::loading::{complete, Step};
         let flags = FlagAtlas::new();
-        sys::memory_mark("sahne ve bayraklar üretildi", "scenery and flags generated");
-        let mut renderer = Renderer::new(&gpu, out_format, w, h, &assets, &scenery, &flags.pixels);
+        let (mut renderer, scenery, dive) = std::thread::scope(|scope| {
+            let models = scope.spawn(|| {
+                let assets = crate::fish::build_assets();
+                complete(Step::Models);
+                assets
+            });
+            let reefs = scope.spawn(|| {
+                let mut scenery = scene::env::build(7);
+                complete(Step::Reefs);
+                let (dive, sediment) = std::thread::scope(|work| {
+                    let floor = work.spawn(|| {
+                        use scene::env::bed;
+                        let mips = crate::fish::texgen::mip_chain_owned(
+                            bed::material(&scenery), bed::SIZE, false);
+                        complete(Step::Sand);
+                        mips
+                    });
+                    let dive = crate::dive::Dive::new(&scenery);
+                    complete(Step::Routes);
+                    (dive, floor.join().expect("seabed material"))
+                });
+                scenery.place_shoals(|p| dive.fish_clear(p));
+                crate::sim::canopy::MAP.get_or_init(|| crate::sim::canopy::Canopy::bake(&scenery, true));
+                complete(Step::Shoals);
+                (scenery, sediment, dive)
+            });
+            Renderer::new(&gpu, out_format, w, h, models, reefs, &flags.pixels)
+        });
         sys::memory_mark("çizici kuruldu", "renderer created");
         // Ekran kartına yüklenen üretim verisi (dokular, sahne geometrisi) artık gerekmez.
         let (obstacles, anemone) = (scenery.obstacles.clone(), scenery.anemone);
-        drop(assets);
         let shore=crate::scene::env::residents::Walker::new(scenery.trails.clone());
         drop(scenery);
         sys::memory_mark("üretim verisi bırakıldı", "generation data released");
@@ -218,6 +240,7 @@ impl Core {
         let source = if opts.demo { Source::Demo { demo: Box::new(Demo::new(opts.seed)), acc: 10.0 } } else { real_source() };
         sys::memory_mark("dünya ve veri kaynağı", "world and data source");
         let painter = Painter::new();
+        complete(Step::Life);
         sys::memory_mark("yazı tipleri", "fonts");
         Core {
             dive,

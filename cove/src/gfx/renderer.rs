@@ -195,7 +195,12 @@ fn fullscreen_pass<'a>(enc: &'a mut wgpu::CommandEncoder, label: &str, target: &
 
 impl Renderer {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &Gpu, out_format: wgpu::TextureFormat, w: u32, h: u32, assets: &[SpeciesAssets], scenery: &Scenery, flags_rgba: &[u8]) -> Renderer {
+    pub fn new<T: Send>(
+        gpu: &Gpu, out_format: wgpu::TextureFormat, w: u32, h: u32,
+        models: std::thread::ScopedJoinHandle<'_, Vec<SpeciesAssets>>,
+        reefs: std::thread::ScopedJoinHandle<'_, (Scenery, Vec<Vec<u8>>, T)>,
+        flags_rgba: &[u8]
+    ) -> (Renderer, Scenery, T) {
         let device = &gpu.device;
         let vf = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
         let f = wgpu::ShaderStages::FRAGMENT;
@@ -216,11 +221,6 @@ impl Renderer {
         let shadow_tex = target_texture(device, "shadow", SHADOW_SIZE, SHADOW_SIZE, DEPTH_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let caustic_view = view(&caustic_tex);
         let shadow_view = view(&shadow_tex);
-        use crate::scene::env::bed;
-        let bed_tex = {
-            let mips = crate::fish::texgen::mip_chain(&bed::material(scenery), bed::SIZE, false);
-            texture_rgba8(device, &gpu.queue, "sediment", bed::SIZE, false, &mips)
-        };
         let noise_base = noise_pixels(256);
         let noise_mips = crate::fish::texgen::mip_chain(&noise_base, 256, false);
         let noise_tex = texture_rgba8(device, &gpu.queue, "noise", 256, false, &noise_mips);
@@ -242,22 +242,6 @@ impl Renderer {
             layout: &globals_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals_buf.as_entire_binding() }],
         });
-        let scene_group = |globals_buf:&wgpu::Buffer| device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scene"),
-            layout: &scene_bgl,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: globals_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&caustic_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&samp_repeat) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&shadow_view) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&samp_shadow) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&view(&noise_tex)) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&view(&bed_tex)) },
-            ],
-        });
-        let scene_bg=scene_group(&globals_buf);
-        let previews=previews::Habitats::new(device,scene_group,&scenery.trails);
-
         crate::sys::memory_mark("  çizici: ortak dokular", "  renderer: shared textures");
         // --- Bayrak atlası ve baloncuklar -----------------------------------
         let flags_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -294,266 +278,313 @@ impl Renderer {
         let post_mod = shader(device, "post", &[SH_COMMON, SH_SCENE, SH_POST]);
         let bloom_mod = shader(device, "bloom", &[SH_BLOOM]);
 
-        let caustic_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "caustics",
-                layout: &globals_layout,
-                module: &caustic_mod,
-                vs: "vs_caustics",
-                fs: Some("fs_caustics"),
-                buffers: &[],
-                targets: &[color_target(wgpu::TextureFormat::Rg16Float, None)],
-                depth: None,
-                samples: 1,
-                alpha_to_coverage: false,
-            },
-        );
+        use crate::cove::loading::{complete, Step};
+        // A shader module and its layouts can be used by multiple pipelines.
+        // Keep the longest compiles independent of texture and geometry work.
         let scene_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4];
         let scene_buffers = [wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<SceneVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &scene_attrs }];
         let hdr_opaque = [color_target(HDR_FORMAT, None)];
-        let background_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "background",
-                layout: &scene_layout,
-                module: &env_mod,
-                vs: "vs_fullscreen",
-                fs: Some("fs_background"),
-                buffers: &[],
-                targets: &hdr_opaque,
-                depth: Some(depth_state(false, wgpu::CompareFunction::Always)),
-                samples: SAMPLES,
-                alpha_to_coverage: false,
-            },
-        );
-        let scenery_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "scenery",
-                layout: &scene_layout,
-                module: &env_mod,
-                vs: "vs_scenery",
-                fs: Some("fs_scenery"),
-                buffers: &scene_buffers,
-                targets: &hdr_opaque,
-                depth: Some(depth_state(true, wgpu::CompareFunction::Less)),
-                samples: SAMPLES,
-                alpha_to_coverage: false,
-            },
-        );
-        let scenery_motion=pipeline(device,PipeDesc{
-            label:"Animated reef motion", layout:&scene_layout,module:&env_mod,
-            vs:"vs_motion",fs:Some("fs_motion"),buffers:&scene_buffers,
-            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
-            depth:Some(depth_state(false,wgpu::CompareFunction::Equal)),samples:SAMPLES,alpha_to_coverage:false,
-        });
-        let scenery_shadow_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "scenery shadow",
-                layout: &globals_layout,
-                module: &env_mod,
-                vs: "vs_scenery_shadow",
-                fs: None,
-                buffers: &scene_buffers,
-                targets: &[],
-                depth: Some(shadow_depth_state()),
-                samples: 1,
-                alpha_to_coverage: false,
-            },
-        );
-        let pos_attrs = wgpu::vertex_attr_array![0 => Float32x3];
-        let surface_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "surface",
-                layout: &scene_layout,
-                module: &env_mod,
-                vs: "vs_surface",
-                fs: Some("fs_surface"),
-                buffers: &[wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &pos_attrs }],
-                targets: &hdr_opaque,
-                depth: Some(depth_state(true, wgpu::CompareFunction::Less)),
-                samples: SAMPLES,
-                alpha_to_coverage: false,
-            },
-        );
-        let jelly_mod = shader(device,"medusa",&[SH_COMMON, SH_SCENE, include_str!("shaders/medusa.wgsl")]);
-        let jelly_pl = pipeline(device, PipeDesc {
-            label: "medusa", layout: &scene_layout, module: &jelly_mod,
-            vs: "vs_jelly", fs: Some("fs_jelly"), buffers: &[],
-            targets: &[color_target(HDR_FORMAT, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
-            depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
-            samples: SAMPLES, alpha_to_coverage: false,
-        });
-        let jelly_motion = pipeline(device,PipeDesc{
-            label:"Medusa velocity",layout:&scene_layout,module:&jelly_mod,
-            vs:"vs_jelly_motion",fs:Some("fs_jelly_motion"),buffers:&[],
-            targets:&[color_target(wgpu::TextureFormat::Rg16Float,Some(wgpu::BlendState::ALPHA_BLENDING))],
-            depth:Some(depth_state(false,wgpu::CompareFunction::Less)),samples:SAMPLES,alpha_to_coverage:false,
-        });
-        let seed_attrs = wgpu::vertex_attr_array![0 => Float32x4];
-        let snow_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "snow",
-                layout: &scene_layout,
-                module: &env_mod,
-                vs: "vs_snow",
-                fs: Some("fs_snow"),
-                buffers: &[wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Instance, attributes: &seed_attrs }],
-                targets: &[color_target(HDR_FORMAT, Some(ADDITIVE))],
-                depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
-                samples: SAMPLES,
-                alpha_to_coverage: false,
-            },
-        );
-        let bubble_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
-        let bubble_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "bubbles",
-                layout: &bubble_layout,
-                module: &bubble_mod,
-                vs: "vs_bubble",
-                fs: Some("fs_bubble"),
-                buffers: &[wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &bubble_attrs }],
-                targets: &[color_target(HDR_FORMAT, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
-                depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
-                samples: SAMPLES,
-                alpha_to_coverage: false,
-            },
-        );
-
-        let bloom_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("bloom bgl"), entries: &[bgl_texture(0, f), bgl_sampler(1, f, false)] });
-        let bloom_layout = layout("bloom", &[&bloom_bgl]);
-        let bloom_pipe = |label: &str, fs: &str, blend: Option<wgpu::BlendState>| {
-            pipeline(
+        std::thread::scope(|work| {
+            let terrain = work.spawn(|| {
+                let scenery_pl = pipeline(
+                    device,
+                    PipeDesc {
+                        label: "scenery",
+                        layout: &scene_layout,
+                        module: &env_mod,
+                        vs: "vs_scenery",
+                        fs: Some("fs_scenery"),
+                        buffers: &scene_buffers,
+                        targets: &hdr_opaque,
+                        depth: Some(depth_state(true, wgpu::CompareFunction::Less)),
+                        samples: SAMPLES,
+                        alpha_to_coverage: false,
+                    },
+                );
+                complete(Step::Terrain);
+                scenery_pl
+            });
+            let giants = work.spawn(|| {
+                let visitors = super::visitors::Visitors::new(device, &scene_bgl, &globals_bgl);
+                complete(Step::Giants);
+                visitors
+            });
+            let school = work.spawn(|| {
+                let assets = models.join().expect("fish models");
+                let fish = FishDraw::new(gpu, &assets, &scene_bgl, &globals_bgl);
+                complete(Step::Fish);
+                (fish, assets)
+            });
+            let caustic_pl = pipeline(
                 device,
                 PipeDesc {
-                    label,
-                    layout: &bloom_layout,
-                    module: &bloom_mod,
-                    vs: "vs_bloom",
-                    fs: Some(fs),
+                    label: "caustics",
+                    layout: &globals_layout,
+                    module: &caustic_mod,
+                    vs: "vs_caustics",
+                    fs: Some("fs_caustics"),
                     buffers: &[],
-                    targets: &[color_target(HDR_FORMAT, blend)],
+                    targets: &[color_target(wgpu::TextureFormat::Rg16Float, None)],
                     depth: None,
                     samples: 1,
                     alpha_to_coverage: false,
                 },
-            )
-        };
-        let bright_pl = bloom_pipe("bloom bright", "fs_bright", None);
-        let down_pl = bloom_pipe("bloom down", "fs_down", None);
-        let up_pl = bloom_pipe("bloom up", "fs_up", Some(ADDITIVE));
+            );
+            let background_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "background",
+                    layout: &scene_layout,
+                    module: &env_mod,
+                    vs: "vs_fullscreen",
+                    fs: Some("fs_background"),
+                    buffers: &[],
+                    targets: &hdr_opaque,
+                    depth: Some(depth_state(false, wgpu::CompareFunction::Always)),
+                    samples: SAMPLES,
+                    alpha_to_coverage: false,
+                },
+            );
+            let scenery_motion=pipeline(device,PipeDesc{
+                label:"Animated reef motion", layout:&scene_layout,module:&env_mod,
+                vs:"vs_motion",fs:Some("fs_motion"),buffers:&scene_buffers,
+                targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
+                depth:Some(depth_state(false,wgpu::CompareFunction::Equal)),samples:SAMPLES,alpha_to_coverage:false,
+            });
+            let scenery_shadow_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "scenery shadow",
+                    layout: &globals_layout,
+                    module: &env_mod,
+                    vs: "vs_scenery_shadow",
+                    fs: None,
+                    buffers: &scene_buffers,
+                    targets: &[],
+                    depth: Some(shadow_depth_state()),
+                    samples: 1,
+                    alpha_to_coverage: false,
+                },
+            );
+            let pos_attrs = wgpu::vertex_attr_array![0 => Float32x3];
+            let surface_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "surface",
+                    layout: &scene_layout,
+                    module: &env_mod,
+                    vs: "vs_surface",
+                    fs: Some("fs_surface"),
+                    buffers: &[wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &pos_attrs }],
+                    targets: &hdr_opaque,
+                    depth: Some(depth_state(true, wgpu::CompareFunction::Less)),
+                    samples: SAMPLES,
+                    alpha_to_coverage: false,
+                },
+            );
+            complete(Step::Water);
+            let jelly_mod = shader(device,"medusa",&[SH_COMMON, SH_SCENE, include_str!("shaders/medusa.wgsl")]);
+            let jelly_pl = pipeline(device, PipeDesc {
+                label: "medusa", layout: &scene_layout, module: &jelly_mod,
+                vs: "vs_jelly", fs: Some("fs_jelly"), buffers: &[],
+                targets: &[color_target(HDR_FORMAT, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
+                depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
+                samples: SAMPLES, alpha_to_coverage: false,
+            });
+            let jelly_motion = pipeline(device,PipeDesc{
+                label:"Medusa velocity",layout:&scene_layout,module:&jelly_mod,
+                vs:"vs_jelly_motion",fs:Some("fs_jelly_motion"),buffers:&[],
+                targets:&[color_target(wgpu::TextureFormat::Rg16Float,Some(wgpu::BlendState::ALPHA_BLENDING))],
+                depth:Some(depth_state(false,wgpu::CompareFunction::Less)),samples:SAMPLES,alpha_to_coverage:false,
+            });
+            let seed_attrs = wgpu::vertex_attr_array![0 => Float32x4];
+            let snow_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "snow",
+                    layout: &scene_layout,
+                    module: &env_mod,
+                    vs: "vs_snow",
+                    fs: Some("fs_snow"),
+                    buffers: &[wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Instance, attributes: &seed_attrs }],
+                    targets: &[color_target(HDR_FORMAT, Some(ADDITIVE))],
+                    depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
+                    samples: SAMPLES,
+                    alpha_to_coverage: false,
+                },
+            );
+            let bubble_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
+            let bubble_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "bubbles",
+                    layout: &bubble_layout,
+                    module: &bubble_mod,
+                    vs: "vs_bubble",
+                    fs: Some("fs_bubble"),
+                    buffers: &[wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &bubble_attrs }],
+                    targets: &[color_target(HDR_FORMAT, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
+                    depth: Some(depth_state(false, wgpu::CompareFunction::Less)),
+                    samples: SAMPLES,
+                    alpha_to_coverage: false,
+                },
+            );
 
-        let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("post bgl"),
-            entries: &[bgl_texture(0, f), bgl_depth(1, f, true), bgl_texture(2, f), bgl_sampler(3, f, false)],
-        });
-        let post_layout = layout("post", &[&scene_bgl, &post_bgl]);
-        let camera_motion=pipeline(device,PipeDesc{label:"Reef reprojection",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_camera_motion"),buffers:&[],
-            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],depth:None,samples:SAMPLES,alpha_to_coverage:false});
-        let inputs=pipeline(device,PipeDesc{label:"Neural inputs",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_input"),buffers:&[],
-            targets:&[color_target(wgpu::TextureFormat::Rgba8Unorm,None),color_target(wgpu::TextureFormat::R32Float,None)],depth:None,samples:1,alpha_to_coverage:false});
-        let display=pipeline(device,PipeDesc{label:"Native UI composite",layout:&bloom_layout,module:&bloom_mod,vs:"vs_display",fs:Some("fs_display"),buffers:&[],
-            targets:&[color_target(out_format,None)],depth:None,samples:1,alpha_to_coverage:false});
-        let flow_bgl=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor{
-            label:Some("Raster motion"),entries:&[bgl_texture(0,f)]});
-        let flow_layout=device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor{
-            label:Some("Scale flow"),bind_group_layouts:&[&flow_bgl],push_constant_ranges:&[]});
-        let flow_wgsl=shader(device,"Scale flow",&[include_str!("shaders/flow.wgsl")]);
-        let reduce_pl=pipeline(device,PipeDesc{
-            label:"Transfer velocity",layout:&flow_layout,module:&flow_wgsl,
-            vs:"vs",fs:Some("fs"),buffers:&[],
-            targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
-            depth:None,samples:1,alpha_to_coverage:false,
-        });
-        let post_pl = pipeline(
-            device,
-            PipeDesc {
-                label: "post",
-                layout: &post_layout,
-                module: &post_mod,
-                vs: "vs_post",
-                fs: Some("fs_post"),
-                buffers: &[],
-                targets: &[color_target(out_format, None)],
-                depth: None,
-                samples: 1,
-                alpha_to_coverage: false,
-            },
-        );
+            let bloom_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("bloom bgl"), entries: &[bgl_texture(0, f), bgl_sampler(1, f, false)] });
+            let bloom_layout = layout("bloom", &[&bloom_bgl]);
+            let bloom_pipe = |label: &str, fs: &str, blend: Option<wgpu::BlendState>| {
+                pipeline(
+                    device,
+                    PipeDesc {
+                        label,
+                        layout: &bloom_layout,
+                        module: &bloom_mod,
+                        vs: "vs_bloom",
+                        fs: Some(fs),
+                        buffers: &[],
+                        targets: &[color_target(HDR_FORMAT, blend)],
+                        depth: None,
+                        samples: 1,
+                        alpha_to_coverage: false,
+                    },
+                )
+            };
+            let bright_pl = bloom_pipe("bloom bright", "fs_bright", None);
+            let down_pl = bloom_pipe("bloom down", "fs_down", None);
+            let up_pl = bloom_pipe("bloom up", "fs_up", Some(ADDITIVE));
 
-        crate::sys::memory_mark("  çizici: gölgelendiriciler ve boru hatları", "  renderer: shaders and pipelines");
-        // --- Sabit geometri ---------------------------------------------------
-        let scenery_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery vb"), contents: bytemuck::cast_slice(&scenery.verts), usage: wgpu::BufferUsages::VERTEX });
-        let scenery_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery ib"), contents: bytemuck::cast_slice(&scenery.idx), usage: wgpu::BufferUsages::INDEX });
-        let sy = crate::scene::SURFACE_Y;
-        let surface: [[f32; 3]; 6] = [[-220.0, sy, -482.0], [220.0, sy, -482.0], [220.0, sy, 240.0], [-220.0, sy, -482.0], [220.0, sy, 240.0], [-220.0, sy, 240.0]];
-        let surface_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("surface vb"), contents: bytemuck::cast_slice(&surface), usage: wgpu::BufferUsages::VERTEX });
-        let mut rng = Rng::new(4242);
-        let seeds: Vec<[f32; 4]> = (0..SNOW_COUNT).map(|_| [rng.f32(), rng.f32(), rng.f32(), rng.f32()]).collect();
-        let snow_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("snow vb"), contents: bytemuck::cast_slice(&seeds), usage: wgpu::BufferUsages::VERTEX });
+            let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("post bgl"),
+                entries: &[bgl_texture(0, f), bgl_depth(1, f, true), bgl_texture(2, f), bgl_sampler(3, f, false)],
+            });
+            let post_layout = layout("post", &[&scene_bgl, &post_bgl]);
+            let camera_motion=pipeline(device,PipeDesc{label:"Reef reprojection",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_camera_motion"),buffers:&[],
+                targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],depth:None,samples:SAMPLES,alpha_to_coverage:false});
+            let inputs=pipeline(device,PipeDesc{label:"Neural inputs",layout:&post_layout,module:&post_mod,vs:"vs_post",fs:Some("fs_input"),buffers:&[],
+                targets:&[color_target(wgpu::TextureFormat::Rgba8Unorm,None),color_target(wgpu::TextureFormat::R32Float,None)],depth:None,samples:1,alpha_to_coverage:false});
+            let display=pipeline(device,PipeDesc{label:"Native UI composite",layout:&bloom_layout,module:&bloom_mod,vs:"vs_display",fs:Some("fs_display"),buffers:&[],
+                targets:&[color_target(out_format,None)],depth:None,samples:1,alpha_to_coverage:false});
+            let flow_bgl=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor{
+                label:Some("Raster motion"),entries:&[bgl_texture(0,f)]});
+            let flow_layout=device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor{
+                label:Some("Scale flow"),bind_group_layouts:&[&flow_bgl],push_constant_ranges:&[]});
+            let flow_wgsl=shader(device,"Scale flow",&[include_str!("shaders/flow.wgsl")]);
+            let reduce_pl=pipeline(device,PipeDesc{
+                label:"Transfer velocity",layout:&flow_layout,module:&flow_wgsl,
+                vs:"vs",fs:Some("fs"),buffers:&[],
+                targets:&[color_target(wgpu::TextureFormat::Rg16Float,None)],
+                depth:None,samples:1,alpha_to_coverage:false,
+            });
+            let post_pl = pipeline(
+                device,
+                PipeDesc {
+                    label: "post",
+                    layout: &post_layout,
+                    module: &post_mod,
+                    vs: "vs_post",
+                    fs: Some("fs_post"),
+                    buffers: &[],
+                    targets: &[color_target(out_format, None)],
+                    depth: None,
+                    samples: 1,
+                    alpha_to_coverage: false,
+                },
+            );
 
-        gpu.queue.submit(std::iter::empty());
-        device.poll(wgpu::Maintain::Wait);
-        crate::sys::memory_mark("  çizici: sahne geometrisi", "  renderer: scene geometry");
-        let visitors=super::visitors::Visitors::new(device,&scene_bgl,&globals_bgl);
-        let fish = FishDraw::new(gpu, assets, &scene_bgl, &globals_bgl);
-        crate::sys::memory_mark("  çizici: balık dokuları", "  renderer: fish textures");
-        let ui = UiGpu::new(gpu, out_format, &flags_view);
-        let targets = Self::make_targets(device, w, h, &post_bgl, &bloom_bgl, &samp_clamp);
-        crate::sys::memory_mark("  çizici: çizim hedefleri", "  renderer: render targets");
+            crate::sys::memory_mark("  çizici: gölgelendiriciler ve boru hatları", "  renderer: shaders and pipelines");
+            complete(Step::Light);
+            let (fish, assets) = school.join().expect("fish renderer");
+            let scenery_pl = terrain.join().expect("reef shading");
+            let visitors = giants.join().expect("visitors");
+            let (world, sediment, navigation) = reefs.join().expect("reef generation");
+            let scenery = &world;
+            use crate::scene::env::bed;
+            let bed_tex = texture_rgba8(device, &gpu.queue, "sediment", bed::SIZE, false, &sediment);
+            drop(sediment);
+            let scene_group = |globals_buf:&wgpu::Buffer| device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("scene"),
+                layout: &scene_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: globals_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&caustic_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&samp_repeat) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&samp_shadow) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&view(&noise_tex)) },
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&view(&bed_tex)) },
+                ],
+            });
+            let scene_bg=scene_group(&globals_buf);
+            let previews=previews::Habitats::new(device,scene_group,&scenery.trails);
 
-        Renderer {
-            ray_mesh:crate::rtx::ready().then(||crate::rtx::dxr::Geometry::new(scenery,assets)),
-            out_format,
-            out: (w.max(8), h.max(8)),
-            globals_buf,
-            globals_bg,
-            scene_bg, previews,
-            caustic_view,
-            shadow_view,
-            post_bgl,
-            bloom_bgl,
-            samp_clamp,
-            targets,
-            caustic_pl,
-            background_pl,
-            scenery_motion,
-            velocity_draws: if crate::rtx::ready() { velocity_draws(scenery) } else { Default::default() },
-            scenery_pl,
-            scenery_shadow_pl,
-            surface_pl,
-            snow_pl,
-            jelly_pl,jelly_motion,
-            bubble_pl,
-            bright_pl,
-            down_pl,
-            up_pl,
-            reduce_pl,reduced:None,
-            post_pl,inputs,display,camera_motion,
-            departure:departure::Departure::new(device,&bloom_layout,&bloom_mod,out_format),
-            banks:banks::Banks::new(scenery),
-            scenery_vb,
-            scenery_ib,
-            gardens:scenery.gardens.clone(),
-            bare_count: scenery.bare_indices,
-            floor_count: scenery.floor_indices,
-            floors: scenery.floors.clone(),
-            surface_vb,
-            snow_vb,
-            bubbles: DynBuffer::new(device, "bubbles", 32 * 256),
-            bubble_count: 0,
-            bubble_bg,
-            flags_tex,
-            visitors,
-            fish,
-            ui,
-        }
+            // --- Sabit geometri ---------------------------------------------------
+            let scenery_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery vb"), contents: bytemuck::cast_slice(&scenery.verts), usage: wgpu::BufferUsages::VERTEX });
+            let scenery_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery ib"), contents: bytemuck::cast_slice(&scenery.idx), usage: wgpu::BufferUsages::INDEX });
+            let sy = crate::scene::SURFACE_Y;
+            let surface: [[f32; 3]; 6] = [[-220.0, sy, -482.0], [220.0, sy, -482.0], [220.0, sy, 240.0], [-220.0, sy, -482.0], [220.0, sy, 240.0], [-220.0, sy, 240.0]];
+            let surface_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("surface vb"), contents: bytemuck::cast_slice(&surface), usage: wgpu::BufferUsages::VERTEX });
+            let mut rng = Rng::new(4242);
+            let seeds: Vec<[f32; 4]> = (0..SNOW_COUNT).map(|_| [rng.f32(), rng.f32(), rng.f32(), rng.f32()]).collect();
+            let snow_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("snow vb"), contents: bytemuck::cast_slice(&seeds), usage: wgpu::BufferUsages::VERTEX });
+
+            gpu.queue.submit(std::iter::empty());
+            device.poll(wgpu::Maintain::Wait);
+            crate::sys::memory_mark("  çizici: sahne geometrisi", "  renderer: scene geometry");
+            crate::sys::memory_mark("  çizici: balık dokuları", "  renderer: fish textures");
+            let ui = UiGpu::new(gpu, out_format, &flags_view);
+            let targets = Self::make_targets(device, w, h, &post_bgl, &bloom_bgl, &samp_clamp);
+            crate::sys::memory_mark("  çizici: çizim hedefleri", "  renderer: render targets");
+
+            complete(Step::Upload);
+            let renderer = Renderer {
+                ray_mesh:crate::rtx::ready().then(||crate::rtx::dxr::Geometry::new(scenery,&assets)),
+                out_format,
+                out: (w.max(8), h.max(8)),
+                globals_buf,
+                globals_bg,
+                scene_bg, previews,
+                caustic_view,
+                shadow_view,
+                post_bgl,
+                bloom_bgl,
+                samp_clamp,
+                targets,
+                caustic_pl,
+                background_pl,
+                scenery_motion,
+                velocity_draws: if crate::rtx::ready() { velocity_draws(scenery) } else { Default::default() },
+                scenery_pl,
+                scenery_shadow_pl,
+                surface_pl,
+                snow_pl,
+                jelly_pl,jelly_motion,
+                bubble_pl,
+                bright_pl,
+                down_pl,
+                up_pl,
+                reduce_pl,reduced:None,
+                post_pl,inputs,display,camera_motion,
+                departure:departure::Departure::new(device,&bloom_layout,&bloom_mod,out_format),
+                banks:banks::Banks::new(scenery),
+                scenery_vb,
+                scenery_ib,
+                gardens:scenery.gardens.clone(),
+                bare_count: scenery.bare_indices,
+                floor_count: scenery.floor_indices,
+                floors: scenery.floors.clone(),
+                surface_vb,
+                snow_vb,
+                bubbles: DynBuffer::new(device, "bubbles", 32 * 256),
+                bubble_count: 0,
+                bubble_bg,
+                flags_tex,
+                visitors,
+                fish,
+                ui,
+            };
+            complete(Step::Geometry);
+            (renderer, world, navigation)
+        })
     }
 
     fn make_targets(device: &wgpu::Device, w: u32, h: u32, post_bgl: &wgpu::BindGroupLayout, bloom_bgl: &wgpu::BindGroupLayout, samp: &wgpu::Sampler) -> Targets {

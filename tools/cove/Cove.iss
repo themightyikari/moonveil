@@ -1,7 +1,7 @@
 ; Build with ISCC /DStage=<release directory> /DOutDir=<output directory> Cove.iss
 ; Keep Cove independent of Studio, the portable builds and their login settings.
 #define Project "https://github.com/themightyikari/moonveil"
-#define Version "1.1.0"
+#define Version "1.1.1"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define RunName "Moonveil Cove"
 #define WallpaperArgs "--wallpaper --live"
@@ -46,7 +46,7 @@ CloseApplications=no
 [Messages]
 WelcomeLabel1=Welcome to Moonveil Cove
 WelcomeLabel2=Explore seven connected reefs, from the pearl garden to a whale fall in the Abyss. Your running programs become fish. For a simulated school, choose Moonveil Cove Demo in the Start menu.%n%nSetup installs Cove for your account. Studio can stay installed. If you are updating Cove, exit it from the tray first.
-FinishedLabel=Moonveil Cove is ready. The first launch can take several minutes while the graphics driver prepares the reefs.%n%nTo use the desktop mode, quit other wallpaper apps and choose Moonveil Cove Wallpaper in the Start menu. Select Swim to explore, then press Esc to keep the view.
+FinishedLabel=Moonveil Cove is ready. A progress bar shows how the reefs are loading.%n%nTo use the desktop mode, quit other wallpaper apps and choose Moonveil Cove Wallpaper in the Start menu. Select Swim to explore, then press Esc to keep the view.
 
 [Tasks]
 Name: "desktop"; Description: "Add Moonveil Cove Wallpaper to my desktop"; GroupDescription: "Shortcuts"; Flags: unchecked; Check: CanCreateDesktopLink
@@ -54,6 +54,10 @@ Name: "startup"; Description: "Start the live wallpaper when I sign in"; GroupDe
 
 [Files]
 Source: "{#Stage}\Moonveil Cove.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\compiler\dxcompiler.dll"; DestDir: "{app}\compiler"; Flags: ignoreversion
+Source: "{#Stage}\compiler\dxil.dll"; DestDir: "{app}\compiler"; Flags: ignoreversion
+Source: "{#Stage}\compiler\LICENSE-LLVM.txt"; DestDir: "{app}\compiler"; Flags: ignoreversion
+Source: "{#Stage}\compiler\LICENSE-MS.txt"; DestDir: "{app}\compiler"; Flags: ignoreversion
 Source: "{#Stage}\Moonveil-Cove-DLSS-Setup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\Dependencies.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\Read me.txt"; DestDir: "{app}"; Flags: ignoreversion

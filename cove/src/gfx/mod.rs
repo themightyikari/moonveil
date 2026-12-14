@@ -78,7 +78,40 @@ pub fn new_instance() -> wgpu::Instance {
         "vulkan" => wgpu::Backends::VULKAN,
         _ => wgpu::Backends::DX12 | wgpu::Backends::VULKAN,
     };
-    wgpu::Instance::new(&wgpu::InstanceDescriptor { backends, ..Default::default() })
+    let mut desc = wgpu::InstanceDescriptor { backends, ..Default::default() };
+    if backends.contains(wgpu::Backends::DX12) {
+        if let Some(compiler) = std::env::current_exe().ok()
+            .and_then(|exe| packaged_compiler(&exe.with_file_name("compiler"))) {
+            desc.backend_options.dx12.shader_compiler = compiler;
+            if std::env::var_os("COVE_PROFILE").is_some() {
+                eprintln!("Using packaged DXC");
+            }
+        }
+    }
+    wgpu::Instance::new(&desc)
+}
+
+// Match the x64 Microsoft.Direct3D.DXC 1.9.2602.17 pair in tools/cove/prepare.py.
+// A standalone source build or incomplete copy still has the system compiler.
+fn packaged_compiler(dir: &std::path::Path) -> Option<wgpu::Dx12Compiler> {
+    use sha2::{Digest, Sha256};
+    let dir = dir.canonicalize().ok()?;
+    let checked = |name: &str, size: u64, expected: &str| -> Option<String> {
+        let path = dir.join(name);
+        let metadata = path.metadata().ok()?;
+        if !metadata.is_file() || metadata.len() != size {
+            return None;
+        }
+        let bytes = std::fs::read(&path).ok()?;
+        if format!("{:X}", Sha256::digest(bytes)) != expected { return None; }
+        path.to_str().map(String::from)
+    };
+    Some(wgpu::Dx12Compiler::DynamicDxc {
+        dxc_path: checked("dxcompiler.dll", 17_951_808,
+            "B86A738ECE4C05DBE2D9BBB29668A2CCB28A0740773C9B027CDC61E8D07B4D75")?,
+        dxil_path: checked("dxil.dll", 1_503_304,
+            "058F2F52A680C38B223A5615B7DF969DEF21F77E577562E5099D971DEDE992DE")?,
+    })
 }
 
 impl Gpu {
@@ -196,7 +229,8 @@ pub struct PipeDesc<'a> {
 }
 
 pub fn pipeline(device: &wgpu::Device, d: PipeDesc) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let start = std::time::Instant::now();
+    let pl = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(d.label),
         layout: Some(d.layout),
         vertex: wgpu::VertexState { module: d.module, entry_point: Some(d.vs), compilation_options: Default::default(), buffers: d.buffers },
@@ -216,7 +250,11 @@ pub fn pipeline(device: &wgpu::Device, d: PipeDesc) -> wgpu::RenderPipeline {
         fragment: d.fs.map(|fs| wgpu::FragmentState { module: d.module, entry_point: Some(fs), compilation_options: Default::default(), targets: d.targets }),
         multiview: None,
         cache: None,
-    })
+    });
+    if std::env::var_os("COVE_PROFILE").is_some() {
+        eprintln!("Pipeline {} {:.3}s", d.label, start.elapsed().as_secs_f64());
+    }
+    pl
 }
 
 pub fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {

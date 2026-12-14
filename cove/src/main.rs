@@ -51,7 +51,8 @@ fn main() {
     lang::set(Some(lang::Lang::En));
     if let Err(e) = cove::run() {
         eprintln!("{e}");
-        if std::env::args().len() == 1 {
+        if !std::env::args().any(|s| matches!(s.as_str(), "--verify-window" | "--verify-wallpaper" |
+            "--tour-frames" | "--survey" | "--cove-review" | "--cove-bench")) {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
             let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
             unsafe {

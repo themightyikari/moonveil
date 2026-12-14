@@ -270,6 +270,7 @@ impl Host {
                 .map_err(|e| e.to_string())?,
         );
         let child = handle(&child_window);
+        loading::checkpoint()?;
         let at = wall::attach(child, rect, None)?;
         eprintln!(
             "Cove wallpaper {:?} nested={} {}",
@@ -1127,7 +1128,10 @@ impl ApplicationHandler<TrayCmd> for DesktopApp {
         if self.host.is_some() {
             return;
         }
+        let splash = loading::Splash::start(true, self.verify);
         let result = Host::launch(el, self.verify).and_then(|mut h| {
+            splash.ready();
+            loading::checkpoint()?;
             let bench = self.verify && std::env::args().any(|s| s == "--cove-bench");
             if !self.verify || bench {
                 let wake = self.proxy.clone();
@@ -1159,15 +1163,21 @@ impl ApplicationHandler<TrayCmd> for DesktopApp {
                 if self.tray.is_none() {
                     return Err("Cove tray startup failed".into());
                 }
-                if std::env::args().any(|s| s == "--swim") {
+                let intent = loading::intent();
+                if intent == 2 || (intent == 0 && std::env::args().any(|s| s == "--swim")) {
                     h.cmd(TrayCmd::Fullscreen)?;
-                } else if std::env::args().any(|s| s == "--controls") {
+                } else if intent == 1 || std::env::args().any(|s| s == "--controls") {
                     h.cmd(TrayCmd::OpenControls)?;
                 }
             }
             self.host = Some(h);
             Ok(())
         });
+        drop(splash);
+        if loading::cancelled() {
+            el.exit();
+            return;
+        }
         self.finish(el, result);
     }
     fn user_event(&mut self, el: &ActiveEventLoop, cmd: TrayCmd) {

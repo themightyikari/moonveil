@@ -2,8 +2,8 @@
 <p align="center"><strong>A living Windows aquarium where your running programs become fish.</strong><br>
 Built by <a href="https://github.com/themightyikari">themightyikari</a> on <a href="https://github.com/ahmtsahin/pc-aquarium">Ahmet Şahin’s PC Aquarium</a>.</p>
 
-<p align="center"><strong><a href="https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe">↓ Download Moonveil Cove 1.1.0 for Windows x64</a></strong><br>
-All seven reefs in one 3D aquarium · <a href="https://github.com/themightyikari/moonveil/releases/tag/v1.1.0">Release notes and SHA-256</a> · <a href="COVE.md">Setup and controls</a></p>
+<p align="center"><strong><a href="https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe">↓ Download Moonveil Cove 1.1.1 for Windows x64</a></strong><br>
+All seven reefs in one 3D aquarium · <a href="https://github.com/themightyikari/moonveil/releases/tag/v1.1.1">Release notes and SHA-256</a> · <a href="COVE.md">Setup and controls</a></p>
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/cove/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cove/abyss.webp"><img src="docs/cove/seven.webp" width="100%" alt="A moving tour of Moonveil, the marble court, a kelp forest, a submerged plane, a tropical lagoon, Ember and a whale fall in the Abyss."></picture></a></p>
 
@@ -17,11 +17,13 @@ Open enough tabs and your browser might become a whale. **Moonveil Cove** lets y
 
 ### Install the 3D aquarium
 
-1. [Download the Cove installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.0/Moonveil-Cove-Setup-x64.exe) and run **Moonveil-Cove-Setup-x64.exe**. The installer is unsigned, so Windows may show an unknown publisher warning. [Check the release and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.1.0).
-2. Open **Moonveil Cove** from Start for a window, or **Moonveil Cove Wallpaper** to swim behind the desktop icons. Close any other aquarium wallpaper first. The first launch can take several minutes.
+1. [Download the Cove installer](https://github.com/themightyikari/moonveil/releases/download/v1.1.1/Moonveil-Cove-Setup-x64.exe) and run **Moonveil-Cove-Setup-x64.exe**. The installer is unsigned, so Windows may show an unknown publisher warning. [Check the release and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.1.1).
+2. Open **Moonveil Cove** from Start for a window, or **Moonveil Cove Wallpaper** to swim behind the desktop icons. Close any other aquarium wallpaper first.
 3. Choose **Swim** and press **M** for all six places in your current reef. Choose **Moonveil Cove Demo** from Start to explore with simulated activity.
 
-No compiler is required. For the native renderer, exit the wallpaper and open **Moonveil Cove Native Wallpaper**. The earlier [Studio 1.0.6](#start-a-tank) is a separate fixed-camera edition.
+**Faster first dive.** The [animated loading screen](https://themightyikari.github.io/moonveil/cove/loading.mp4) shows which job is running and advances as work finishes. Click **×** to cancel. On our [DX12 test PC](COVE.md#startup), renderer setup fell from 167.7 to 8.3 seconds. The first frame appeared after 9.25 seconds in a window and 9.55 seconds as wallpaper. Your timing will vary.
+
+You don’t need to install a compiler. For the native renderer, exit the wallpaper and open **Moonveil Cove Native Wallpaper**. The earlier [Studio 1.0.6](#start-a-tank) is a separate fixed-camera edition.
 
 **Optional DLSS Super Resolution** runs on supported GPUs. The installer includes no NVIDIA DLLs. Open **Moonveil Cove DLSS Setup** from Start to review NVIDIA’s terms and choose whether to download the 276 MB package.
 
@@ -298,7 +300,7 @@ These films document several development builds. The atlas stills show the 1.0.4
 
 ## Start a tank
 
-For free swimming, [install Moonveil Cove 1.1.0](#install-the-3d-aquarium). The instructions below cover the earlier fixed-camera edition.
+For free swimming, [install Moonveil Cove 1.1.1](#install-the-3d-aquarium). The instructions below cover the earlier fixed-camera edition.
 
 **[Download Studio 1.0.6 for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe)**　·　[Studio release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 

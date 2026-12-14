@@ -120,7 +120,7 @@ pub fn paint(sp: &Species, eye_uv: [f32; 4]) -> FishTextures {
 pub fn mip_chain(base: &[u8], size: u32, srgb: bool) -> Vec<Vec<u8>> {
     mip_chain_owned(base.to_vec(),size,srgb)
 }
-pub(super) fn mip_chain_owned(base:Vec<u8>,size:u32,srgb:bool)->Vec<Vec<u8>>{
+pub(crate) fn mip_chain_owned(base:Vec<u8>,size:u32,srgb:bool)->Vec<Vec<u8>>{
     let lut: Vec<f32> = (0..256).map(|i| srgb_to_linear(i as f32 / 255.0)).collect();
     let mut levels = vec![base];
     let mut s = size as usize;

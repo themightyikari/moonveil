@@ -108,7 +108,11 @@ pub fn claim_wallpaper(controls: bool, swim: bool) -> Option<WallpaperLaunch> {
 }
 fn notify_existing(controls: bool, swim: bool) -> bool {
     unsafe {
-        let hwnd = FindWindowW(wide(TRAY_CLASS).as_ptr(), wide(TITLE).as_ptr());
+        let mut hwnd = FindWindowW(wide(TRAY_CLASS).as_ptr(), wide(TITLE).as_ptr());
+        if hwnd.is_null() {
+            // Preserve a Swim or Controls shortcut clicked during startup.
+            hwnd = FindWindowW(wide(crate::cove::loading::DESKTOP_CLASS).as_ptr(), wide(TITLE).as_ptr());
+        }
         if hwnd.is_null() {
             return false;
         }

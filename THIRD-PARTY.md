@@ -1,8 +1,12 @@
 # Third-party software
 
-PC Aquarium is built with the open-source Rust crates below. Each one remains under its own
-license; the links lead to their sources and license texts. This list covers the crates that
-go into the Windows build and comes from this command:
+## DirectX Shader Compiler
+
+The Moonveil Cove 1.1.1 installer includes the x64 `dxcompiler.dll` and `dxil.dll` from [Microsoft.Direct3D.DXC 1.9.2602.17](https://www.nuget.org/packages/Microsoft.Direct3D.DXC/1.9.2602.17). The accompanying notices ship beside those files in `compiler/LICENSE-LLVM.txt` and `compiler/LICENSE-MS.txt`. [DirectX Shader Compiler source](https://github.com/microsoft/DirectXShaderCompiler)
+
+## Rust dependencies
+
+The Windows build uses the open-source crates below. Each crate retains its own license. The links lead to sources and license texts. To list these dependencies, run
 
 ```
 cargo tree --target x86_64-pc-windows-msvc -e normal --prefix none -f "{p}|{l}|{r}"

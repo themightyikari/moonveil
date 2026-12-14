@@ -1,7 +1,7 @@
 1 ICON "Moonveil.ico"
 1 VERSIONINFO
- FILEVERSION 1,1,0,0
- PRODUCTVERSION 1,1,0,0
+ FILEVERSION 1,1,1,0
+ PRODUCTVERSION 1,1,1,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -14,11 +14,11 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "themightyikari"
    VALUE "FileDescription", "Moonveil Cove"
-   VALUE "FileVersion", "1.1.0"
+   VALUE "FileVersion", "1.1.1"
    VALUE "InternalName", "Moonveil Cove"
    VALUE "OriginalFilename", "Moonveil Cove.exe"
    VALUE "ProductName", "Moonveil Cove"
-   VALUE "ProductVersion", "1.1.0"
+   VALUE "ProductVersion", "1.1.1"
   END
  END
  BLOCK "VarFileInfo"
