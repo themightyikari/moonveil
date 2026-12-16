@@ -1,6 +1,6 @@
 # Credits and provenance
 
-**Ahmet Sahin ([ahmtsahin](https://github.com/ahmtsahin))** created [PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). The original aquarium supplied the process-as-fish idea, Windows wallpaper integration, system sampling, procedural rendering and the foundation for this work. Moonveil branched from [d2e0908](https://github.com/ahmtsahin/pc-aquarium/commit/d2e0908). Thank you, Ahmet.
+**Ahmet Şahin ([ahmtsahin](https://github.com/ahmtsahin))** created [PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). The original aquarium supplied the process-as-fish idea, Windows wallpaper integration, system sampling, procedural rendering and the foundation for this work. Moonveil branched from [d2e0908](https://github.com/ahmtsahin/pc-aquarium/commit/d2e0908). Thank you, Ahmet.
 
 **[themightyikari](https://github.com/themightyikari)** directs this independent Windows fork. The studio work includes lighting and terrain for seven habitats, new models and movement, the dock, camera and scene memories, pause controls, wallpaper interpolation, optional RTX experiments and this interactive field guide.
 

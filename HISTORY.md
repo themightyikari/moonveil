@@ -4,7 +4,7 @@
 
 ## The original aquarium
 
-Ahmet Sahin ties the desktop process list to an aquarium. Fish, bubbles and the system clock become a new way to read the machine.
+Ahmet Şahin ties the desktop process list to an aquarium. Fish, bubbles and the system clock become a new way to read the machine.
 
 ## Three reefs
 

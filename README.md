@@ -1,16 +1,19 @@
+<p align="center"><strong>Desktop aquarium</strong>　 ·　 <a href="https://github.com/themightyikari/moonveil-cove">3D wallpaper ↗</a>　 ·　 <a href="https://github.com/themightyikari/moonveil-shoals">Exploration game ↗</a></p>
 <p align="center"><a href="https://themightyikari.github.io/moonveil/"><img src="docs/art/motion/banner.webp" width="100%" alt="Moonveil · PC Aquarium Studio. An orca passes above a violet reef."></a></p>
 <p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.6 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
-<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
+<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
 
 # Moonveil
 
-Open a browser and look for a whale. Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone. Moonveil turns the programs on a Windows desktop into a living reef.
+**Desktop aquarium for Windows · Studio 1.0.6**
 
-**Created from [Ahmet Sahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium).** Ahmet built the original desktop aquarium and the idea of letting system activity animate it. This independent Windows fork by [themightyikari](https://github.com/themightyikari) builds on that work with seven habitats, new models and behaviors, a floating studio dock and an experimental DX12 renderer. [Credits and licensing](CREDITS.md)
+Open a browser and look for a whale. Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone. The camera stays still. Pick a reef and a time of day, drop a flake and hover over the fish that gather to see which programs they represent.
+
+**Created from [Ahmet Şahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium).** Ahmet built the original desktop aquarium and the idea of letting system activity animate it. This independent Windows fork by [themightyikari](https://github.com/themightyikari) builds on that work with seven habitats, new models and behaviors, a floating studio dock and an experimental DX12 renderer. [Credits and licensing](CREDITS.md)
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/swim.webp" width="100%" alt="Loop of the orca model swimming above the reef. Open the cinema for the trailer."></a><br><b>▶ <a href="https://themightyikari.github.io/moonveil/#cinema">Watch the 28-second trailer</a></b>　·　<a href="docs/films/trailer.mp4">MP4</a>　·　<a href="docs/art/giants.webp">Still frame</a></p>
 
-<p align="center"><a href="https://themightyikari.github.io/moonveil/#perf">CPU + GPU lab</a>　·　<a href="https://themightyikari.github.io/moonveil/#dock">Interactive dock</a>　·　<a href="#read-the-water">The simulation</a>　·　<a href="#seven-ways-down">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
+<p align="center"><a href="https://themightyikari.github.io/moonveil/#perf">CPU + GPU lab</a>　·　<a href="https://themightyikari.github.io/moonveil/#dock">Interactive dock</a>　·　<a href="#read-the-water">The simulation</a>　·　<a href="#the-reefs">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
 
 ## Read the water
 
@@ -49,7 +52,7 @@ Eligible apps evolve at **2,000 MB** and revert below **1,600 MB**. The gap keep
 
 The **DLSS 5 · Two passes** study uses a frozen demo scene from our experimental build. Compare two post-upscale passes with one pass or the effect switched off. The public Windows download offers optional DLSS Super Resolution. The experimental provider stays separate.
 
-## The frame under the frame
+## CPU and GPU activity
 
 [![Moonveil’s recorded CPU and GPU timings, base and output cadence, and rolling lows](docs/art/dock/trace.webp)](https://themightyikari.github.io/moonveil/#perf)
 
@@ -102,7 +105,7 @@ Press <kbd>B</kbd> or click **Glow**. A thin violet line draws itself around the
 
 **[Turn the lights on in a moving split view →](https://themightyikari.github.io/moonveil/#lab/glow/moonveil)**　The two sides share the same instant. Stop a fish halfway across the divider, turn Glow on and off, then switch to [Twin Pulse in Abyss](https://themightyikari.github.io/moonveil/#lab/glow/abyss) or [Cinder Rise in Ember](https://themightyikari.github.io/moonveil/#lab/glow/ember). In the wallpaper, use **Light → Reef glow** to dial in the intensity. Select **Reef** for the local pattern, **Steady** for a constant glow, **Pulse** for breathing colonies or **Wave** for bands of traveling light.
 
-## Seven ways down
+## The reefs
 
 Select **Full** on the dock, then choose a habitat by name. **Scenes** shows live previews. Each five-second loop opens a moving glow comparison. All seven were filmed at 22:00.
 
@@ -245,7 +248,7 @@ These films document several development builds. The atlas stills show the 1.0.4
 
 ## Start a tank
 
-**[Download Moonveil for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe)**　·　[Release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/latest)
+**[Download Moonveil for Windows x64 ↓](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe)**　·　[Release notes, source and SHA-256](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 Run the 7.2 MB installer and choose **Launch Moonveil**. Your aquarium starts behind the desktop icons. Open the shortcut again to bring back the dock. The installer is unsigned, so Windows may show an unknown publisher warning. No compiler, account or network connection is needed after downloading the base installer.
 
@@ -291,8 +294,8 @@ About 49 seconds per sample after warm-up. 720p input, 1440p reconstruction targ
 
 ## From the first tank to Moonveil
 
-[![A frame from the original PC Aquarium by Ahmet Sahin](media/day.jpg)](https://github.com/ahmtsahin/pc-aquarium)
-*The original PC Aquarium by Ahmet Sahin*
+[![A frame from the original PC Aquarium by Ahmet Şahin](media/day.jpg)](https://github.com/ahmtsahin/pc-aquarium)
+*The original PC Aquarium by Ahmet Şahin*
 
 [![New seafloor, coral gardens and jellyfish in Moonveil at night](docs/art/motion/moonveil.webp)](https://themightyikari.github.io/moonveil/#lab/original)
 *Moonveil • Opal Veil at 22:00*
@@ -300,3 +303,5 @@ About 49 seconds per sample after warm-up. 720p input, 1440p reconstruction targ
 [Project history](HISTORY.md) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/themightyikari/moonveil/issues/new/choose) · [Original project](https://github.com/ahmtsahin/pc-aquarium)
 
 The upstream MIT notice remains in [LICENSE](LICENSE). The adapted Streamline bindings carry [GPL-3.0-or-later](LICENSE-streamline.txt). See [CREDITS.md](CREDITS.md) for code, data, artwork and runtime provenance.
+
+[How Moonveil, Cove and Shoals are related](PROJECTS.md)

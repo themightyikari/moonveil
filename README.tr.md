@@ -1,4 +1,4 @@
-# PC Aquarium
+# Moonveil
 
 [English](README.md)
 
@@ -31,9 +31,7 @@ Yeni açılan program kenardan yüzerek girer, kapanan hızla yüzüp gider. Kü
 
 ## Kullanım
 
-[Son sürümün](../../releases/latest) zip dosyasını indir, aç ve `pc-aquarium.exe` dosyasına çift tıkla;
-kurulum yok. (Zip'i açmadan da çalışır, ama o zaman "Windows açılınca başlat" seçeneği geçici bir
-klasörü hatırlar.) Balığın üstüne gelince programın bellek, işlemci ve bağlantı
+[Moonveil 1.0.6 yükleyicisini](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe) indir ve çalıştır. [Kurulum kılavuzu](START.md). Balığın üstüne gelince programın bellek, işlemci ve bağlantı
 bilgisi görünür. **Sol tık** yem atar, **sağ tık** yakındaki balıkları ürkütür.
 
 | Tuş | İşlev |

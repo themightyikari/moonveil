@@ -1,4 +1,4 @@
-# Two tanks, one clock
+# Synchronized aquarium comparison
 
 [Open the 40-second comparison](https://themightyikari.github.io/moonveil/#lab/original) · [Workload](../../docs/workload.csv) · [Timing capture](../../docs/timings.csv)
 

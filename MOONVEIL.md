@@ -1,6 +1,6 @@
 # Moonveil 1.0.6
 
-[Windows installer](https://github.com/themightyikari/moonveil/releases/latest/download/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/latest)
+[Windows installer](https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe) · [Installation and DLSS setup](START.md) · [Release notes](https://github.com/themightyikari/moonveil/releases/tag/v1.0.6)
 
 Choose Native for the standard aquarium or DX12 for ray tracing, motion interpolation and optional DLSS Super Resolution. Open **GPU → DLSS SR** in DX12 to see whether the current frame used the optional runtime. Quit the active aquarium from the tray before switching between Start menu shortcuts.
 
@@ -27,7 +27,7 @@ Pausing freezes the image, stops frame rendering and interpolation, suspends fis
 
 Opening the app, the desktop shortcut or the sign-in entry starts the wallpaper. Reopening it returns an existing window to the desktop. Use the tray to change modes, or launch with --window. The --controls option reveals the dock without opening a separate window.
 
-Moonveil is the Windows x64 Studio fork of [Ahmet Sahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). See the [installation guide](START.md). Open the usual wallpaper shortcut, expand **Full**, then select a reef by name. **Scenes** has seven animated previews and three complete scene memories. The **Tank**, **Fish**, **Light**, **GPU** and **Perf** pages stay available. **Ocean +** opens the wreck, visitors and prehistoric controls. In a focused window, **H** shows or hides the panel and **R** cycles habitats.
+Moonveil is the Windows x64 Studio fork of [Ahmet Şahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium). See the [installation guide](START.md). Open the usual wallpaper shortcut, expand **Full**, then select a reef by name. **Scenes** has seven animated previews and three complete scene memories. The **Tank**, **Fish**, **Light**, **GPU** and **Perf** pages stay available. **Ocean +** opens the wreck, visitors and prehistoric controls. In a focused window, **H** shows or hides the panel and **R** cycles habitats.
 
 ## Scenes
 
