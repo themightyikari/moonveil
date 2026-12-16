@@ -1,17 +1,11 @@
-<p align="center"><strong>Desktop aquarium</strong>　 ·　 <a href="https://github.com/themightyikari/moonveil-cove">3D wallpaper ↗</a>　 ·　 <a href="https://github.com/themightyikari/moonveil-shoals">Exploration game ↗</a></p>
-<p align="center"><a href="https://themightyikari.github.io/moonveil/"><img src="docs/art/motion/banner.webp" width="100%" alt="Moonveil · PC Aquarium Studio. An orca passes above a violet reef."></a></p>
-<p align="center"><img src="docs/art/plate.svg" width="96%" alt="Studio 1.0.6 · Windows x64 · Seven reefs · 21 portraits · Rust and wgpu"></p>
-<p align="center"><strong><a href="https://themightyikari.github.io/moonveil/">Explore the atlas</a>　·　<a href="https://themightyikari.github.io/moonveil/#cinema">Watch the films</a>　·　<a href="https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe">Download for Windows x64 ↓</a>　·　<a href="MOONVEIL.md">User guide</a></strong></p>
-
-# Moonveil
-
-**Desktop aquarium for Windows · Studio 1.0.6**
-
-Open a browser and look for a whale. Start a build and watch the bonito accelerate. Leave a chat app running and a clownfish may take up residence beside the anemone. The camera stays still. Pick a reef and a time of day, drop a flake and hover over the fish that gather to see which programs they represent.
+<p align="center"><strong>Moonveil Studio</strong>　 ·　 <a href="https://github.com/themightyikari/moonveil-cove">Moonveil Cove ↗</a>　 ·　 <a href="https://github.com/themightyikari/moonveil-shoals">Moonveil Shoals ↗</a></p>
+<p align="center"><a href="https://themightyikari.github.io/moonveil/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title.jpg"><img width="100%" src="docs/art/title.webp" alt="Moonveil Studio 1.0.6 · Captain Cache, the resident orca, swimming over the violet reef."></picture></a></p>
+<p align="center"><a href="https://github.com/themightyikari/moonveil/releases/download/v1.0.6/Moonveil-Setup-x64.exe"><img src="docs/art/windows.svg" width="222" alt="Download Studio"></a> &nbsp; <a href="https://themightyikari.github.io/moonveil/#lab"><img src="docs/art/browse.svg" width="222" alt="Try the render lab"></a> &nbsp; <a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/watch.svg" width="222" alt="Watch trailer"></a></p>
+<p align="center">Watch the programs running on your PC turn into fish. Drop food to bring them close, then hover over one to check its memory and CPU activity.</p>
+<p align="center"><a href="https://github.com/themightyikari/moonveil/releases/tag/v1.0.6">Studio 1.0.6 · Windows x64 · SHA-256</a>　 ·　 <a href="START.md">Setup and controls</a></p>
 
 **Created from [Ahmet Şahin’s PC Aquarium](https://github.com/ahmtsahin/pc-aquarium).** Ahmet built the original desktop aquarium and the idea of letting system activity animate it. This independent Windows fork by [themightyikari](https://github.com/themightyikari) builds on that work with seven habitats, new models and behaviors, a floating studio dock and an experimental DX12 renderer. [Credits and licensing](CREDITS.md)
 
-<p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><img src="docs/art/swim.webp" width="100%" alt="Loop of the orca model swimming above the reef. Open the cinema for the trailer."></a><br><b>▶ <a href="https://themightyikari.github.io/moonveil/#cinema">Watch the 28-second trailer</a></b>　·　<a href="docs/films/trailer.mp4">MP4</a>　·　<a href="docs/art/giants.webp">Still frame</a></p>
 
 <p align="center"><a href="https://themightyikari.github.io/moonveil/#perf">CPU + GPU lab</a>　·　<a href="https://themightyikari.github.io/moonveil/#dock">Interactive dock</a>　·　<a href="#read-the-water">The simulation</a>　·　<a href="#the-reefs">Reef atlas</a>　·　<a href="#meet-the-cast">Bestiary</a>　·　<a href="#motion-notebook">Art breakdowns</a>　·　<a href="#screening-room">Cinema</a>　·　<a href="#inside-the-renderer">Engineering</a></p>
 
@@ -232,6 +226,10 @@ Select **Creatures → Ambient** and leave Life on. The cleaner wrasse waits nea
 [Visit decisions](src/sim/behavior.rs#L162-L230) · [Cleaner behavior](src/sim/cleaner.rs#L15-L115) · [The memory thresholds for giants](src/sim/mod.rs#L199-L203)
 
 ## Screening room
+
+<p align="center"><a href="https://themightyikari.github.io/moonveil/#cinema"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/giants.webp"><img width="100%" src="docs/art/swim.webp" alt="Captain Cache and the reef at night"></picture></a></p>
+
+[Watch the trailer](docs/films/trailer.mp4) · [Open the film library](https://themightyikari.github.io/moonveil/#cinema)
 
 | Film | Length | What to watch |
 |---|---:|---|

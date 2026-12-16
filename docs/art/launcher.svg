@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Moonveil Studio"><defs><clipPath id="curve"><rect x="3" y="3" width="94" height="94" rx="25"/></clipPath></defs><g clip-path="url(#curve)"><rect width="100" height="100" fill="url(#sky)"/><defs>
+<linearGradient id="sky" x1=".16" y1="0" x2=".84" y2="1"><stop stop-color="#3452be"/><stop offset=".5" stop-color="#101447"/><stop offset="1" stop-color="#5e30a6"/></linearGradient>
+<linearGradient id="edge" x1="0" x2="1" y2="1"><stop stop-color="#aeeafa"/><stop offset=".44" stop-color="#6566e6"/><stop offset="1" stop-color="#d7baff"/></linearGradient>
+<linearGradient id="moon" x1="0" x2=".3" y2="1"><stop stop-color="#ffffff"/><stop offset=".46" stop-color="#8bfff8"/><stop offset="1" stop-color="#9389ff"/></linearGradient></defs>
+<path d="M1 82Q45 60 99 95V120H1Z" fill="#796df5" opacity=".35"/><path d="M-4 93Q42 101 103 77V125H0Z" fill="#a950e4" opacity=".4"/>
+<path d="M59 12C18 12 1 69 44 88Q74 100 91 69C64 98 18 38 59 12Z" fill="url(#moon)"/>
+<path d="M29 50C40 37 53 32 73 45L88 35Q81 49 88 61L73 52C53 66 39 57 29 50Z" fill="url(#moon)"/>
+<circle cx="42" cy="46" r="2.7" fill="#0d2647"/>
+<path d="M67 11Q69 24 79 25Q69 27 67 38Q65 27 55 25Q65 23 67 11Z" fill="white"/>
+<circle cx="84" cy="19" r="1.5" fill="#c7fdf6"/><circle cx="22" cy="26" r="2.2" fill="#a2d8f6"/></g><rect x="3" y="3" width="94" height="94" rx="25" fill="none" stroke="url(#edge)" stroke-width="2.6"/></svg>
